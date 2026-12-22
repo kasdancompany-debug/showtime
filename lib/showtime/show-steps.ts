@@ -16,6 +16,15 @@ export function winningNextNode(event: EventRow, nodes: StoryNodeRow[]): StoryNo
   return (key && nodes.find((n) => n.node_key === key)) || null;
 }
 
+export async function endShow(client: Client, event: EventRow): Promise<void> {
+  await updateEventFrom(client, event, {
+    status: "ended",
+    winner: null,
+    vote_ends_at: null,
+    ...withPlaybackCommand("load", { playback_position_seconds: 0 }),
+  });
+}
+
 export async function openVote(client: Client, event: EventRow, node: StoryNodeRow | null | undefined): Promise<void> {
   await syncServerClock(client);
   await updateEventFrom(client, event, {
@@ -47,7 +56,9 @@ export async function playWinningClip(client: Client, event: EventRow, nodes: St
 /** The step autopilot would take from here. Used by the projector when the desk has gone quiet. */
 export async function runAutopilotStep(client: Client, event: EventRow, nodes: StoryNodeRow[]): Promise<void> {
   if (event.status === "video_ended") {
-    await openVote(client, event, nodes.find((n) => n.id === event.current_node_id));
+    const node = nodes.find((n) => n.id === event.current_node_id);
+    if (node?.is_ending) await endShow(client, event);
+    else await openVote(client, event, node);
   } else if (event.status === "voting_closed") {
     await revealWinner(client, event);
   } else if (event.status === "winner_revealed") {

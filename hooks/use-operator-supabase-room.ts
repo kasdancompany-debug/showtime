@@ -26,7 +26,7 @@ import {
 } from "@/lib/supabase/event-room";
 import { autopilotStep } from "@/lib/showtime/autopilot";
 import { serverNow } from "@/lib/showtime/server-clock";
-import { openVote, playWinningClip, revealWinner } from "@/lib/showtime/show-steps";
+import { endShow, openVote, playWinningClip, revealWinner } from "@/lib/showtime/show-steps";
 import { extendDeadline } from "@/lib/showtime/vote-timer";
 import { withPlaybackCommand } from "@/lib/supabase/playback-command";
 import { hasStoryVideoUrl, resolveStoryVideoUrl } from "@/lib/showtime/video-url";
@@ -349,6 +349,16 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
             status: "playing",
             ...withPlaybackCommand("play", { playback_position_seconds: 0 }),
           });
+        },
+      };
+    }
+    if (currentNode?.is_ending && (st === "playing" || st === "video_ended")) {
+      return {
+        label: "End the show" as const,
+        disabled: false,
+        reason: null as string | null,
+        run: async () => {
+          await endShow(supabase!, event);
         },
       };
     }

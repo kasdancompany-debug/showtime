@@ -16,7 +16,7 @@ export function autopilotStep(input: {
   if (input.blocked) return null;
   switch (input.status) {
     case "video_ended":
-      return { delayMs: 4_000, label: "Opening the vote" };
+      return { delayMs: 0, label: "Opening the vote" };
     case "voting_closed":
       return { delayMs: 3_000, label: "Revealing the winner" };
     case "winner_revealed":

@@ -24,7 +24,7 @@ import { useScreenSupabaseDisplay } from "@/hooks/use-screen-supabase-display";
 import { useScreenSurfaceHeartbeat } from "@/hooks/use-screen-surface-heartbeat";
 import { useShowtimeConnection } from "@/hooks/use-showtime-connection";
 import { getJoinUrl } from "@/lib/join/get-join-url";
-import { tryEnsureAnonymousSession } from "@/lib/join/supabase-room";
+import { ensureStaffSession } from "@/lib/staff/ensure-staff-session";
 import { getShowtimeSyncMode } from "@/lib/showtime/sync-mode";
 import { resolvePosterImageUrl } from "@/lib/showtime/poster-image-url";
 import { resolveStoryVideoUrl } from "@/lib/showtime/video-url";
@@ -768,6 +768,12 @@ export function ScreenDisplay() {
   const code = screen.roomCode || screen.event?.code;
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
+  // The projector marks a reel finished itself, which needs admin access. If this machine never
+  // entered the passcode, playback still works and the operator taps "Mark reel finished".
+  useEffect(() => {
+    if (screen.supabase) void ensureStaffSession(screen.supabase);
+  }, [screen.supabase]);
+
   const onVideoEnded = useCallback(async () => {
     const supabase = screen.supabase;
     const ev = screen.event;
@@ -775,8 +781,8 @@ export function ScreenDisplay() {
     if (!supabase || !ev?.id || !node) return;
     if (ev.status !== "playing") return;
     try {
-      const anon = await tryEnsureAnonymousSession(supabase);
-      if (!anon.ok) return;
+      const staff = await ensureStaffSession(supabase);
+      if (!staff.ok) return;
       if (node.is_ending) {
         await updateEvent(supabase, ev.id, {
           status: "ended",

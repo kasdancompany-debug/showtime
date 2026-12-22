@@ -453,6 +453,8 @@ export interface Database {
 
           created_at: string;
 
+          user_id: string | null;
+
         };
 
         Insert: {
@@ -468,6 +470,8 @@ export interface Database {
           table_number?: string | null;
 
           created_at?: string;
+
+          user_id?: string | null;
 
         };
 
@@ -485,7 +489,21 @@ export interface Database {
 
           created_at?: string;
 
+          user_id?: string | null;
+
         };
+
+        Relationships: [];
+
+      };
+
+      staff_sessions: {
+
+        Row: { user_id: string; created_at: string; expires_at: string };
+
+        Insert: { user_id: string; created_at?: string; expires_at: string };
+
+        Update: { user_id?: string; created_at?: string; expires_at?: string };
 
         Relationships: [];
 

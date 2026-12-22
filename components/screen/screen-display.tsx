@@ -15,7 +15,7 @@ import {
   ShowtimeLockup,
   StageBackdrop,
 } from "@/components/brand";
-import { ScreenFullscreenButton } from "@/components/screen/screen-fullscreen-button";
+import { ScreenCornerControls } from "@/components/screen/screen-fullscreen-button";
 import { ScreenHostedVideo } from "@/components/screen/screen-hosted-video";
 import { useHostSupabaseRoomSync } from "@/hooks/use-host-supabase-room-sync";
 import { useJoinBaseUrl } from "@/hooks/use-join-base-url";
@@ -1096,7 +1096,7 @@ export function ScreenDisplay() {
         "select-none [-webkit-user-select:none] [touch-action:none]",
       )}
     >
-      {!blockingLoad && !disconnected ? <ScreenFullscreenButton /> : null}
+      <ScreenCornerControls roomCode={code} canFullscreen={!blockingLoad && !disconnected} />
 
       {/* Full-viewport stage (curtains, spotlight, rays) — reaches every screen edge, including fullscreen.
           Dropped during pure playback so the picture runs edge to edge with nothing in front of it. */}

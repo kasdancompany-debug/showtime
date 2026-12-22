@@ -5,10 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { debounce } from "@/lib/debounce";
 import { useMockEventStore } from "@/lib/store/mock-event-store";
 import { friendlySupabaseError } from "@/lib/supabase/operator-errors";
+import { withTimeout } from "@/lib/supabase/connectivity";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   fetchVoteTalliesForNode,
   getEventByCode,
+  getEventById,
   getStoryNodeById,
   getStoryNodeByEventAndKey,
   type EventRow,
@@ -65,9 +67,9 @@ export function useScreenSupabaseDisplay() {
     }
     try {
       const n = await getStoryNodeById(supabase, ev.current_node_id);
-      setCurrentNode(n);
+      if (eventRef.current?.current_node_id === ev.current_node_id) setCurrentNode(n);
     } catch {
-      setCurrentNode(null);
+      /* keep what is showing; a dropped request must not blank the screen */
     }
   }, [supabase]);
 
@@ -77,10 +79,8 @@ export function useScreenSupabaseDisplay() {
       setTallies({ a: 0, b: 0 });
       return;
     }
-    const liveOk = ev.screen_show_live_vote_counts !== false;
-    const showTally =
-      (ev.status === "voting_open" && liveOk) || (ev.status === "voting_closed" && ev.screen_show_closed_tally === true);
-    if (!showTally) {
+    // Kept even when the slide hides them: they decide the winner if the connection drops here.
+    if (ev.status !== "voting_open" && ev.status !== "voting_closed") {
       setTallies({ a: 0, b: 0 });
       return;
     }
@@ -142,6 +142,33 @@ export function useScreenSupabaseDisplay() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  /** Takes on a room state this projector just wrote, clip and all, so the picture doesn't restart. */
+  const adopt = useCallback((row: EventRow, node: StoryNodeRow) => {
+    eventRef.current = row;
+    setEvent(row);
+    setCurrentNode(node);
+  }, []);
+
+  /** Re-reads the room, in case a live update went missing. */
+  const eventId = event?.id;
+  const refreshEvent = useCallback(async () => {
+    if (!supabase || !eventId) return;
+    try {
+      const fresh = await withTimeout(getEventById(supabase, eventId), 6_000);
+      if (fresh && (!eventRef.current || Date.parse(fresh.updated_at) > Date.parse(eventRef.current.updated_at))) {
+        eventRef.current = fresh;
+        setEvent(fresh);
+      }
+    } catch {
+      /* next poll */
+    }
+  }, [supabase, eventId]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => void refreshEvent(), 5_000);
+    return () => window.clearInterval(id);
+  }, [refreshEvent]);
 
   useEffect(() => {
     void refreshTallies();
@@ -353,5 +380,7 @@ export function useScreenSupabaseDisplay() {
     nextReelSrc,
     prefetchReelSrcs,
     reload: bootstrap,
+    adopt,
+    refreshEvent,
   };
 }

@@ -8,7 +8,6 @@ import {
 } from "@/lib/join/ensure-audience-participant";
 import { joinLifecycleLog } from "@/lib/join/join-lifecycle-log";
 import {
-  clearRoomParticipant,
   loadRoomParticipant,
   markVotePending,
   markVoteSynced,
@@ -446,16 +445,18 @@ export function useJoinMobileVote(eventCodeRaw: string) {
   }, [retryPendingVote]);
 
   const leaveRoom = useCallback(() => {
-    clearRoomParticipant(code);
-    const fresh = loadRoomParticipant(code);
-    setPersist(fresh);
+    // Same phone, same ballot: keep the identity so rejoining can't earn a second vote.
+    const same = persistRef.current ?? loadRoomParticipant(code);
+    if (same) {
+      mergePersist({ ...same, joined: false, displayName: "", tableNumber: "", audienceMemberId: undefined });
+    }
     setServerBallot(null);
     setJoinError(null);
     setVoteError(null);
     setVoteBlockReason(null);
     setAudienceMemberId(null);
     setRegistrationStatus("fresh");
-  }, [code]);
+  }, [code, mergePersist]);
 
   const reconnecting = Boolean(
     supabase &&

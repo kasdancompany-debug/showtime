@@ -20,6 +20,25 @@ async function openCache(): Promise<Cache | null> {
   }
 }
 
+/** Opens the file as a video, so a damaged or unsupported clip shows up before the show does. */
+function checkPlayable(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("video");
+    const finish = (error?: Error) => {
+      window.clearTimeout(timer);
+      el.removeAttribute("src");
+      el.load();
+      if (error) reject(error);
+      else resolve();
+    };
+    const timer = window.setTimeout(() => finish(new Error("Clip took too long to open")), 20_000);
+    el.preload = "metadata";
+    el.onloadedmetadata = () => finish(el.duration > 0 ? undefined : new Error("Clip has no length"));
+    el.onerror = () => finish(new Error("Clip can't be played"));
+    el.src = src;
+  });
+}
+
 async function copyReel(url: string): Promise<void> {
   const cache = await openCache();
   const saved = await cache?.match(url);
@@ -38,7 +57,15 @@ async function copyReel(url: string): Promise<void> {
     }
   }
   if (blob.size === 0) throw new Error("Reel download was empty");
-  localUrls.set(url, URL.createObjectURL(blob));
+  const localUrl = URL.createObjectURL(blob);
+  try {
+    await checkPlayable(localUrl);
+  } catch (e) {
+    URL.revokeObjectURL(localUrl);
+    await cache?.delete(url);
+    throw e;
+  }
+  localUrls.set(url, localUrl);
 }
 
 /** One at a time, so the opening reel finishes first. Failed copies can be requested again. */

@@ -44,6 +44,8 @@ export async function armShowRoomAtOpening(
     status: "ready",
     current_node_id: first.id,
     winner: null,
+    winner_source: null,
+    autopilot: true,
     vote_ends_at: null,
     screen_show_closed_tally: false,
     screen_show_live_vote_counts: true,

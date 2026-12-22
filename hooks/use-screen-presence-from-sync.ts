@@ -5,6 +5,14 @@ import { useEffect, useMemo, useState } from "react";
 import { subscribeEventSync } from "@/lib/realtime/event-sync";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
+export type ScreenHealth = {
+  reelsReady: number;
+  reelsTotal: number;
+  staff: boolean;
+  sound: boolean;
+  fullscreen: boolean;
+};
+
 const STALE_MS = 12_000;
 
 /**
@@ -13,7 +21,7 @@ const STALE_MS = 12_000;
 export function useScreenPresenceFromSync(eventId: string | undefined) {
   const client = useMemo(() => createSupabaseBrowserClient(), []);
   const [lastHeartbeatAt, setLastHeartbeatAt] = useState<number | null>(null);
-  const [reels, setReels] = useState<{ ready: number; total: number } | null>(null);
+  const [health, setHealth] = useState<ScreenHealth | null>(null);
 
   useEffect(() => {
     if (!eventId) return;
@@ -21,7 +29,13 @@ export function useScreenPresenceFromSync(eventId: string | undefined) {
     return subscribeEventSync(client, eventId, (payload) => {
       if (payload.type === "surface_heartbeat" && payload.surface === "screen") {
         setLastHeartbeatAt(payload.sentAt);
-        setReels(payload.reelsTotal ? { ready: payload.reelsReady ?? 0, total: payload.reelsTotal } : null);
+        setHealth({
+          reelsReady: payload.reelsReady ?? 0,
+          reelsTotal: payload.reelsTotal ?? 0,
+          staff: payload.staff === true,
+          sound: payload.sound === true,
+          fullscreen: payload.fullscreen === true,
+        });
       }
     });
   }, [client, eventId]);
@@ -35,5 +49,5 @@ export function useScreenPresenceFromSync(eventId: string | undefined) {
   const screenLikelyConnected =
     lastHeartbeatAt !== null && now - lastHeartbeatAt < STALE_MS;
 
-  return { lastHeartbeatAt, screenLikelyConnected, screenReels: screenLikelyConnected ? reels : null };
+  return { lastHeartbeatAt, screenLikelyConnected, screenHealth: screenLikelyConnected ? health : null };
 }

@@ -10,6 +10,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useJoinBaseUrl } from "@/hooks/use-join-base-url";
+import { ReadyCheck } from "@/components/host/ready-check";
+import { useWakeLock } from "@/hooks/use-wake-lock";
 import { useOperatorSupabaseRoom } from "@/hooks/use-operator-supabase-room";
 import { useShowtimeConnection } from "@/hooks/use-showtime-connection";
 import { useShowtimeHostDiagnostics } from "@/hooks/use-showtime-host-diagnostics";
@@ -161,8 +163,10 @@ function AutopilotPanel({ op }: { op: ReturnType<typeof useOperatorSupabaseRoom>
 
   let line = "You are running the show. The vote clock still locks voting at zero.";
   if (op.autopilot) {
-    if (op.waitingForOperator) line = "Autopilot needs you: pick Force A or Force B, and it carries on.";
-    else if (op.autopilotNext) line = `${op.autopilotNext.label} in ${nextIn}s`;
+    if (op.autopilotNext) {
+      line = `${op.autopilotNext.label} in ${nextIn}s`;
+      if (st === "voting_closed" && !op.event?.winner && op.tallies.a === op.tallies.b) line += ". Or pick with Force A or Force B.";
+    }
     else if (st === "setup" || st === "ready") line = "Ready. Start the first clip and the show runs itself.";
     else if (st === "playing") 
       line = op.currentNode?.is_ending
@@ -181,15 +185,7 @@ function AutopilotPanel({ op }: { op: ReturnType<typeof useOperatorSupabaseRoom>
         <p className="text-xs font-semibold text-[var(--kc-cream)]">
           Autopilot {op.autopilot ? "on" : "off"}
         </p>
-        <p
-          className={cn(
-            "mt-0.5 text-sm",
-            op.waitingForOperator ? "font-semibold text-[var(--sh-gold)]" : "text-[var(--kc-cream-dim)]",
-          )}
-          role={op.waitingForOperator ? "alert" : undefined}
-        >
-          {line}
-        </p>
+        <p className="mt-0.5 text-sm text-[var(--kc-cream-dim)]">{line}</p>
       </div>
       {st === "voting_open" ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -228,7 +224,7 @@ function AutopilotPanel({ op }: { op: ReturnType<typeof useOperatorSupabaseRoom>
         size="sm"
         className="rounded-lg"
         aria-pressed={op.autopilot}
-        onClick={() => op.setAutopilot(!op.autopilot)}
+        onClick={() => void op.setAutopilot(!op.autopilot)}
       >
         {op.autopilot ? "Take over" : "Resume autopilot"}
       </Button>
@@ -244,6 +240,7 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
   const diagnostics = useShowtimeHostDiagnostics();
   const joinBase = useJoinBaseUrl();
   const op = useOperatorSupabaseRoom({ boundRoomCode });
+  useWakeLock();
 
   const [drawer, setDrawer] = useState<Drawer>(null);
   const [confirm, setConfirm] = useState<ConfirmKind>(null);
@@ -509,6 +506,16 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
         </div>
       ) : null}
 
+      {op.event && (st === "setup" || st === "ready" || st === "ended") ? (
+        <ReadyCheck
+          eventId={op.event.id}
+          nodes={op.nodes}
+          joinUrl={joinUrl}
+          screen={diagnostics.screenHealth}
+          canPlaySound={st !== "ended"}
+        />
+      ) : null}
+
       {/* Status board */}
       <section className={cn("mx-3 mt-3 shrink-0 p-3 md:mx-4 md:p-4", panelClass)}>
         <div className="grid gap-4 md:grid-cols-12 md:gap-3">
@@ -598,11 +605,16 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
                   Test screen
                 </Button>
               </div>
-              {diagnostics.screenReels ? (
+              {diagnostics.screenHealth?.reelsTotal ? (
                 <p className="mt-2 text-[11px] leading-snug text-[var(--kc-cream-dim)]" role="status">
-                  {diagnostics.screenReels.ready >= diagnostics.screenReels.total
-                    ? `All ${diagnostics.screenReels.total} clips saved on the projector computer.`
-                    : `Saving clips to the projector computer: ${diagnostics.screenReels.ready} of ${diagnostics.screenReels.total}. Wait for this before you start.`}
+                  {diagnostics.screenHealth.reelsReady >= diagnostics.screenHealth.reelsTotal
+                    ? `All ${diagnostics.screenHealth.reelsTotal} clips saved on the projector computer.`
+                    : `Saving clips to the projector computer: ${diagnostics.screenHealth.reelsReady} of ${diagnostics.screenHealth.reelsTotal}. Wait for this before you start.`}
+                </p>
+              ) : null}
+              {diagnostics.screenHealth && !diagnostics.screenHealth.sound && st !== "setup" && st !== "ready" ? (
+                <p className="mt-2 text-xs font-semibold text-[var(--sh-gold)]" role="alert">
+                  The big screen has no sound. Click it once.
                 </p>
               ) : null}
               {screenTestNotice ? (

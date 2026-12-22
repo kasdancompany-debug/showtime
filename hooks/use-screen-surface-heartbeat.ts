@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef } from "react";
 
 import { broadcastEventSync } from "@/lib/realtime/event-sync";
+import { isProjectorFullscreenActive } from "@/lib/showtime/projector-fullscreen";
+import { isProjectorSoundOn } from "@/lib/showtime/projector-playback";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const HEARTBEAT_MS = 4000;
@@ -14,12 +16,13 @@ const HEARTBEAT_MS = 4000;
 export function useScreenSurfaceHeartbeat(
   eventId: string | undefined,
   reels: { ready: number; total: number },
+  staff: boolean,
 ) {
   const client = useMemo(() => createSupabaseBrowserClient(), []);
-  const reelsRef = useRef(reels);
+  const latest = useRef({ reels, staff });
   useEffect(() => {
-    reelsRef.current = reels;
-  }, [reels]);
+    latest.current = { reels, staff };
+  }, [reels, staff]);
 
   useEffect(() => {
     if (!eventId) return;
@@ -29,8 +32,11 @@ export function useScreenSurfaceHeartbeat(
         type: "surface_heartbeat",
         surface: "screen",
         sentAt: Date.now(),
-        reelsReady: reelsRef.current.ready,
-        reelsTotal: reelsRef.current.total,
+        reelsReady: latest.current.reels.ready,
+        reelsTotal: latest.current.reels.total,
+        staff: latest.current.staff,
+        sound: isProjectorSoundOn(),
+        fullscreen: isProjectorFullscreenActive(),
       });
     };
 

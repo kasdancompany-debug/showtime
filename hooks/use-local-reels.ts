@@ -11,7 +11,7 @@ import {
 } from "@/lib/showtime/local-reels";
 import { resolveStoryVideoUrl } from "@/lib/showtime/video-url";
 import type { Database } from "@/lib/supabase/database.types";
-import { listStoryNodesForEvent } from "@/lib/supabase/event-room";
+import { listStoryNodesForEvent, type StoryNodeRow } from "@/lib/supabase/event-room";
 
 const RETRY_MS = 20_000;
 
@@ -23,6 +23,8 @@ export function useLocalReels(
   currentNodeId: string | undefined,
 ) {
   const [urls, setUrls] = useState<string[]>([]);
+  /** The whole story, held here so the show can carry on without a connection. */
+  const [beats, setBeats] = useState<StoryNodeRow[]>([]);
   const [, rerender] = useState(0);
 
   useEffect(() => subscribeLocalReels(() => rerender((n) => n + 1)), []);
@@ -34,6 +36,7 @@ export function useLocalReels(
       try {
         const nodes = await listStoryNodesForEvent(client, eventId);
         if (cancelled || nodes.length === 0) return;
+        setBeats((prev) => (JSON.stringify(prev) === JSON.stringify(nodes) ? prev : nodes));
         const next = [
           ...new Set(
             nodes
@@ -56,5 +59,5 @@ export function useLocalReels(
     };
   }, [client, eventId, currentNodeId]);
 
-  return { ready: urls.filter((u) => localReelUrl(u)).length, total: urls.length };
+  return { beats, ready: urls.filter((u) => localReelUrl(u)).length, total: urls.length };
 }

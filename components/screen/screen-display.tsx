@@ -32,7 +32,7 @@ import type { VoteAb } from "@/lib/supabase/database.types";
 import { useAutoCloseVote } from "@/hooks/use-auto-close-vote";
 import { useLocalReels } from "@/hooks/use-local-reels";
 import { normalizeVoteSeconds } from "@/lib/showtime/vote-timer";
-import { localReelUrl } from "@/lib/showtime/local-reels";
+import { localReelUrl, openSavedReel } from "@/lib/showtime/local-reels";
 import { useScreenSurfaceHeartbeat } from "@/hooks/use-screen-surface-heartbeat";
 import { useShowtimeConnection } from "@/hooks/use-showtime-connection";
 import { getJoinUrl } from "@/lib/join/get-join-url";
@@ -839,9 +839,25 @@ export function ScreenDisplay() {
   // Pick the saved copy when a beat is cued, then stay on that source: swapping mid-clip restarts it.
   const sourceKey = `${screen.currentNode?.id ?? ""}|${resolvedSrc ?? ""}`;
   const bestSrc = resolvedSrc ? (localReelUrl(resolvedSrc) ?? resolvedSrc) : null;
-  const [source, setSource] = useState({ key: sourceKey, src: bestSrc });
-  if (source.key !== sourceKey || (st === "ready" && source.src !== bestSrc)) {
-    setSource({ key: sourceKey, src: bestSrc });
+  // After a reload, look for the saved copy of the current clip before starting to stream it.
+  const [savedChecked, setSavedChecked] = useState(false);
+  useEffect(() => {
+    if (savedChecked || !resolvedSrc) return;
+    let cancelled = false;
+    void openSavedReel(resolvedSrc).then(() => {
+      if (!cancelled) setSavedChecked(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [savedChecked, resolvedSrc]);
+  const [source, setSource] = useState({ key: sourceKey, src: bestSrc, checked: savedChecked });
+  if (
+    source.key !== sourceKey ||
+    source.checked !== savedChecked ||
+    (st === "ready" && source.src !== bestSrc)
+  ) {
+    setSource({ key: sourceKey, src: bestSrc, checked: savedChecked });
   }
   const playbackSrc = source.key === sourceKey ? source.src : bestSrc;
 
@@ -861,6 +877,7 @@ export function ScreenDisplay() {
     screen.event?.id &&
     screen.currentNode &&
     resolvedSrc &&
+    savedChecked &&
     st &&
     [
       "ready",

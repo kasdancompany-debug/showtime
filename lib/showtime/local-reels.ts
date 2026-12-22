@@ -40,6 +40,7 @@ function checkPlayable(src: string): Promise<void> {
 }
 
 async function copyReel(url: string): Promise<void> {
+  if (localUrls.has(url)) return;
   const cache = await openCache();
   const saved = await cache?.match(url);
   let blob: Blob;
@@ -65,7 +66,32 @@ async function copyReel(url: string): Promise<void> {
     await cache?.delete(url);
     throw e;
   }
-  localUrls.set(url, localUrl);
+  keepLocalUrl(url, localUrl);
+}
+
+function keepLocalUrl(url: string, localUrl: string): void {
+  if (localUrls.has(url)) URL.revokeObjectURL(localUrl);
+  else localUrls.set(url, localUrl);
+}
+
+/** Opens a copy saved before a page reload, without downloading. Resolves either way within the limit. */
+export async function openSavedReel(url: string, limitMs = 2_500): Promise<void> {
+  const open = async () => {
+    const saved = await (await openCache())?.match(url);
+    if (!saved || localUrls.has(url)) return;
+    const localUrl = URL.createObjectURL(await saved.blob());
+    try {
+      await checkPlayable(localUrl);
+      keepLocalUrl(url, localUrl);
+      listeners.forEach((l) => l());
+    } catch {
+      URL.revokeObjectURL(localUrl);
+    }
+  };
+  await Promise.race([
+    open().catch(() => undefined),
+    new Promise((resolve) => window.setTimeout(resolve, limitMs)),
+  ]);
 }
 
 /** One at a time, so the opening reel finishes first. Failed copies can be requested again. */

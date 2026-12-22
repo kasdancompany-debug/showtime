@@ -40,6 +40,9 @@ export type ExperienceStatus = "draft" | "ready" | "archived";
 
 export type ExperienceResultMode = "majority" | "host_override";
 
+/** Before the film: lobby, pre-show playlist, then the opening. */
+export type PreshowStage = "off" | "running" | "opening";
+
 export type LiveRoomStatus = "lobby" | "live" | "voting" | "paused" | "ended";
 
 export interface Database {
@@ -84,6 +87,18 @@ export interface Database {
 
           screen_idle_poster_url: string | null;
 
+          preshow: Json | null;
+
+          preshow_stage: PreshowStage;
+
+          preshow_run_id: string | null;
+
+          preshow_skips: number;
+
+          preshow_held: boolean;
+
+          preshow_auto: boolean;
+
           experience_id: string | null;
 
           created_at: string;
@@ -125,6 +140,18 @@ export interface Database {
           video_library?: Json;
 
           screen_idle_poster_url?: string | null;
+
+          preshow?: Json | null;
+
+          preshow_stage?: PreshowStage;
+
+          preshow_run_id?: string | null;
+
+          preshow_skips?: number;
+
+          preshow_held?: boolean;
+
+          preshow_auto?: boolean;
 
           experience_id?: string | null;
 
@@ -168,6 +195,18 @@ export interface Database {
 
           screen_idle_poster_url?: string | null;
 
+          preshow?: Json | null;
+
+          preshow_stage?: PreshowStage;
+
+          preshow_run_id?: string | null;
+
+          preshow_skips?: number;
+
+          preshow_held?: boolean;
+
+          preshow_auto?: boolean;
+
           experience_id?: string | null;
 
           created_at?: string;
@@ -190,6 +229,7 @@ export interface Database {
           estimated_runtime_minutes: number | null;
           status: ExperienceStatus;
           builder_story: Json | null;
+          preshow: Json | null;
           rehearsal_event_id: string | null;
           created_at: string;
           updated_at: string;
@@ -203,6 +243,7 @@ export interface Database {
           estimated_runtime_minutes?: number | null;
           status?: ExperienceStatus;
           builder_story?: Json | null;
+          preshow?: Json | null;
           rehearsal_event_id?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -216,6 +257,7 @@ export interface Database {
           estimated_runtime_minutes?: number | null;
           status?: ExperienceStatus;
           builder_story?: Json | null;
+          preshow?: Json | null;
           rehearsal_event_id?: string | null;
           created_at?: string;
           updated_at?: string;

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { broadcastEventSync } from "@/lib/realtime/event-sync";
 import { isProjectorFullscreenActive } from "@/lib/showtime/projector-fullscreen";
-import { getProjectorFault, isProjectorSoundOn } from "@/lib/showtime/projector-playback";
+import { getProjectorFault, getProjectorNowPlaying, isProjectorSoundOn } from "@/lib/showtime/projector-playback";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const HEARTBEAT_MS = 4000;
@@ -38,6 +38,7 @@ export function useScreenSurfaceHeartbeat(
         sound: isProjectorSoundOn(),
         fullscreen: isProjectorFullscreenActive(),
         fault: getProjectorFault(),
+        nowPlaying: getProjectorNowPlaying(),
       });
     };
 

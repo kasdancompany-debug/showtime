@@ -20,6 +20,17 @@ export function getProjectorFault(): string | null {
   return fault;
 }
 
+let nowPlaying: string | null = null;
+
+/** The pre-show clip on the big screen, for the desk. */
+export function setProjectorNowPlaying(label: string | null): void {
+  nowPlaying = label;
+}
+
+export function getProjectorNowPlaying(): string | null {
+  return nowPlaying;
+}
+
 export function isProjectorSoundOn(): boolean {
   return isProjectorArmed() && !soundBlocked;
 }

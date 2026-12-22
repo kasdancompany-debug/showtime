@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { armShowRoomAtOpening } from "@/lib/showtime/arm-show-room";
+import { copyPreshowToRoom } from "@/lib/showtime/preshow-steps";
+import { getExperienceById } from "@/lib/supabase/experiences";
 import { ensureEventForRoom } from "@/lib/showtime/ensure-event-for-room";
 import type { BranchEditorNode } from "@/lib/showtime/branch-story-validate";
 import {
@@ -39,6 +41,8 @@ export async function syncExperienceRehearsalEvent(
     experience_id: experience.id,
     screen_idle_poster_url: experience.poster_url,
   });
+  // Read fresh: the pre-show saves on its own, so the builder's copy of the show can be behind.
+  await copyPreshowToRoom(client, event.id, (await getExperienceById(client, experience.id))?.preshow);
 
   const storyNodes = await listStoryNodesForEvent(client, event.id);
   const armed = await armShowRoomAtOpening(client, event.id, storyNodes);

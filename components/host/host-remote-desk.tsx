@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useJoinBaseUrl } from "@/hooks/use-join-base-url";
+import { PreshowPanel } from "@/components/host/preshow-panel";
 import { ReadyCheck } from "@/components/host/ready-check";
 import { useWakeLock } from "@/hooks/use-wake-lock";
 import { useOperatorSupabaseRoom } from "@/hooks/use-operator-supabase-room";
@@ -18,6 +19,7 @@ import { useShowtimeHostDiagnostics } from "@/hooks/use-showtime-host-diagnostic
 import { LOOPBACK_WARNING } from "@/lib/join/get-join-url";
 import { getJoinUrl } from "@/lib/join/get-join-url";
 import { openOrFocusProjector } from "@/lib/showtime/projector-arm";
+import { checkPreshow } from "@/lib/showtime/preshow";
 import { serverNow } from "@/lib/showtime/server-clock";
 import { showtimeSyncModeLabel } from "@/lib/showtime/sync-mode";
 import { hasStoryVideoUrl } from "@/lib/showtime/video-url";
@@ -324,6 +326,8 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
   const beatTitle = current?.title?.trim() || "Untitled beat";
   const st = op.event?.status;
   const votePhase = voteStatusLabel(st);
+  /** The lobby, pre-show and opening have their own controls, so a single tap can't start the film. */
+  const beforeFilm = st === "ready" && op.usesPreshow;
   const displayCode = op.event?.code ?? op.eventCode;
 
   const sortedStory = useMemo(() => {
@@ -335,7 +339,7 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
       st !== "ended" &&
       (st === "setup" || (current && (st === "ready" || st === "playing" || st === "paused" || st === "video_ended")))
   );
-  const canPlay = Boolean(op.event && hasAssignedVideo && (st === "ready" || st === "paused"));
+  const canPlay = Boolean(op.event && hasAssignedVideo && ((st === "ready" && !beforeFilm) || st === "paused"));
   const canPause = st === "playing";
   const canRestart = st === "playing" || st === "paused";
   const canMarkEnded = st === "playing" || st === "paused";
@@ -530,16 +534,17 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
       <BigScreenAlert
         connected={screenOk}
         fault={diagnostics.screenHealth?.fault ?? null}
-        running={Boolean(op.event) && st !== "setup" && st !== "ready" && st !== "ended"}
+        running={Boolean(op.event) && st !== "setup" && (st !== "ready" || op.preshowStage !== "off") && st !== "ended"}
       />
 
-      {op.event && (st === "setup" || st === "ready" || st === "ended") ? (
+      {op.event && (st === "setup" || (st === "ready" && op.preshowStage === "off") || st === "ended") ? (
         <ReadyCheck
           eventId={op.event.id}
           nodes={op.nodes}
           joinUrl={joinUrl}
           screen={diagnostics.screenHealth}
           canPlaySound={st !== "ended"}
+          preshow={checkPreshow(op.preshow, op.event.preshow_auto === true)}
         />
       ) : null}
 
@@ -757,7 +762,11 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
 
         <div className="mt-4 border-t border-[var(--host-divider)] pt-4">
           <div className="kc-gold-rule mb-3 max-w-[min(100%,12rem)] opacity-80" aria-hidden />
-          {op.event ? <AutopilotPanel op={op} /> : null}
+          {op.event && !beforeFilm ? <AutopilotPanel op={op} /> : null}
+          {beforeFilm ? (
+            <PreshowPanel op={op} screen={diagnostics.screenHealth} />
+          ) : (
+          <>
           <p className={statLabel}>{op.autopilot ? "Do it now" : "Next action (recommended)"}</p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--kc-cream)]">{op.nextInstruction}</p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -773,6 +782,8 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
               <p className="w-full text-xs text-[var(--kc-cream-dim)]">{op.primary.reason}</p>
             ) : null}
           </div>
+          </>
+          )}
         </div>
       </section>
 

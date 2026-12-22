@@ -27,6 +27,7 @@ export function ReadyCheck({
   joinUrl,
   screen,
   canPlaySound,
+  preshow,
 }: {
   eventId: string;
   nodes: StoryNodeRow[];
@@ -35,6 +36,8 @@ export function ReadyCheck({
   screen: ScreenHealth | null;
   /** Off once the show starts, so nobody hears a test tone over the film. */
   canPlaySound: boolean;
+  /** The pre-show's own result, or null when the show has none. */
+  preshow: { level: "ok" | "warn"; detail: string } | null;
 }) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const [running, setRunning] = useState(false);
@@ -79,6 +82,8 @@ export function ReadyCheck({
                 : `All ${story.paths} routes through the story reach an ending.`,
           },
     );
+
+    if (preshow) add({ name: "Pre-show", ...preshow });
 
     const s = latestScreen.current;
     if (!s) {

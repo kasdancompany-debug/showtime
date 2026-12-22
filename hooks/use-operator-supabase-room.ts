@@ -10,7 +10,7 @@ import { openOrFocusProjector } from "@/lib/showtime/projector-arm";
 import { useMockEventStore } from "@/lib/store/mock-event-store";
 import { friendlySupabaseError } from "@/lib/supabase/operator-errors";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import type { Database, ShowtimeEventStatus, VoteAb } from "@/lib/supabase/database.types";
+import type { Database, PreshowStage, ShowtimeEventStatus, VoteAb } from "@/lib/supabase/database.types";
 import {
   deleteAudienceMembersForEvent,
   deleteVotesForEvent,
@@ -25,6 +25,8 @@ import {
   type StoryNodeRow,
 } from "@/lib/supabase/event-room";
 import { autopilotStep } from "@/lib/showtime/autopilot";
+import { hasPreshow, parsePreshow, preshowOff, preshowReset, preshowStage } from "@/lib/showtime/preshow";
+import { engagePatch, movePreshow, startFilmPatch, startPreshowPatch } from "@/lib/showtime/preshow-steps";
 import { serverNow } from "@/lib/showtime/server-clock";
 import { endShow, openVote, playWinningClip, revealWinner } from "@/lib/showtime/show-steps";
 import { extendDeadline } from "@/lib/showtime/vote-timer";
@@ -311,6 +313,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
       vote_ends_at: null,
       screen_show_closed_tally: false,
       screen_show_live_vote_counts: true,
+      ...preshowReset(event),
       ...withPlaybackCommand("load", { playback_position_seconds: 0 }),
     });
   }, [supabase, event, nodes]);
@@ -322,7 +325,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
     const st = event.status;
     if (st === "setup") {
       return {
-        label: "Open pre-show on projector" as const,
+        label: "Open the lobby on projector" as const,
         disabled: false,
         reason: null as string | null,
         run: async () => {
@@ -345,10 +348,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
           ? "This beat needs a working video URL in Show builder (https://… or /videos/…)."
           : null,
         run: async () => {
-          await updateEventFrom(supabase!, event, {
-            status: "playing",
-            ...withPlaybackCommand("play", { playback_position_seconds: 0 }),
-          });
+          await updateEventFrom(supabase!, event, startFilmPatch(event));
         },
       };
     }
@@ -659,11 +659,48 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
     if (supabase && event.id) {
       void broadcastEventSync(supabase, event.id, { type: "projector_play_gesture", sentAt: Date.now() });
     }
-    await runPlaybackPatch({
-      status: "playing",
-      ...withPlaybackCommand("play", { playback_position_seconds: 0 }),
-    });
+    await runPlaybackPatch(startFilmPatch(event));
   }, [event, runPlaybackPatch, supabase]);
+
+  const preshowJson = event?.preshow;
+  const preshow = useMemo(() => parsePreshow(preshowJson), [preshowJson]);
+
+  const runPreshow = useCallback(
+    async (from: PreshowStage[], patch: Database["public"]["Tables"]["events"]["Update"]) => {
+      const ev = eventRef.current;
+      if (!supabase || !ev) return;
+      setBusy(true);
+      setActionError(null);
+      try {
+        const anon = await tryEnsureAnonymousSession(supabase);
+        if (!anon.ok) throw new Error(anon.message);
+        await movePreshow(supabase, ev.id, from, patch);
+        await loadEvent();
+      } catch (e) {
+        setActionError(friendlySupabaseError(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [supabase, loadEvent],
+  );
+  const startPreshow = useCallback(() => runPreshow(["off"], startPreshowPatch()), [runPreshow]);
+  /** Back to the lobby. The scheduled start goes off too, or it would begin again at once. */
+  const stopPreshow = useCallback(
+    () => runPreshow(["running"], { ...preshowOff(eventRef.current ?? {}), preshow_auto: false }),
+    [runPreshow],
+  );
+  const holdPreshow = useCallback((held: boolean) => runPreshow(["running"], { preshow_held: held }), [runPreshow]);
+  const skipPreshowClip = useCallback(
+    () => runPreshow(["running"], { preshow_skips: (eventRef.current?.preshow_skips ?? 0) + 1 }),
+    [runPreshow],
+  );
+  const setPreshowAuto = useCallback((on: boolean) => runPreshow(["off"], { preshow_auto: on }), [runPreshow]);
+  const engageFilm = useCallback(
+    () => runPreshow(["off", "running"], engagePatch({ preshow_run_id: eventRef.current?.preshow_run_id ?? null })),
+    [runPreshow],
+  );
+  const playFilmNow = useCallback(() => runPreshow(["opening"], startFilmPatch(eventRef.current ?? {})), [runPreshow]);
 
   const playbackPause = useCallback(async () => {
     if (!event) return;
@@ -716,8 +753,8 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
   const statusLabel = useMemo(() => {
     if (!event) return "No event loaded yet";
     const m: Record<ShowtimeEventStatus, string> = {
-      setup: "Pre-show — projector idle",
-      ready: "Reel loaded — press play when ready",
+      setup: "Not started — projector idle",
+      ready: "Lobby open — film loaded",
       playing: "Reel is playing on projector",
       paused: "Reel paused on projector",
       video_ended: "Reel finished — time to vote",
@@ -790,6 +827,16 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
     setScreenShowClosedTally,
     setScreenShowLiveVoteCounts,
     setScreenIdlePosterUrl,
+    preshow,
+    usesPreshow: hasPreshow(preshow),
+    preshowStage: preshowStage(event),
+    startPreshow,
+    stopPreshow,
+    holdPreshow,
+    skipPreshowClip,
+    setPreshowAuto,
+    engageFilm,
+    playFilmNow,
     playbackLoadOnScreen,
     playbackPlay,
     playbackPause,

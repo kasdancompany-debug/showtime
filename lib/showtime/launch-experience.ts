@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { armShowRoomAtOpening } from "@/lib/showtime/arm-show-room";
+import { copyPreshowToRoom } from "@/lib/showtime/preshow-steps";
 import { generateRoomCode } from "@/lib/showtime/generate-room-code";
 import {
   resolveExperienceBranchNodes,
@@ -111,6 +112,7 @@ export async function launchExperienceToLiveRoom(
     experience_id: full.id,
     screen_idle_poster_url: full.poster_url,
   });
+  await copyPreshowToRoom(client, event.id, full.preshow);
 
   const storyNodes = await listStoryNodesForEvent(client, event.id);
   const armed = await armShowRoomAtOpening(client, event.id, storyNodes);

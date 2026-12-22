@@ -1148,7 +1148,8 @@ export function ScreenDisplay() {
             mediaInstanceId={screen.currentNode.id}
             src={playbackSrc ?? resolvedSrc}
             prefetchSrcs={screen.prefetchReelSrcs.filter((u) => !localReelUrl(u))}
-            operatorVideoRef={screen.currentNode.video_url ?? ""}
+            fallbackSrc={(playbackSrc === resolvedSrc ? localReelUrl(resolvedSrc) : null) ?? resolvedSrc}
+            maySkip={ev.autopilot}
             roomStatus={roomStatus}
             playbackCommand={ev.playback_command}
             playbackCommandId={ev.playback_command_id}

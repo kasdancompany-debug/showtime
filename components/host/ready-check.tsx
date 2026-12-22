@@ -85,7 +85,9 @@ export function ReadyCheck({
       add({ name: "Big screen", level: "fail", detail: "Not connected. Open the big screen on the projector computer." });
     } else {
       add(
-        !s.staff
+        s.fault
+          ? { name: "Big screen", level: "fail", detail: s.fault }
+          : !s.staff
           ? { name: "Big screen", level: "fail", detail: "Enter your passcode once on the projector computer, then reload the big screen." }
           : !s.fullscreen
             ? { name: "Big screen", level: "warn", detail: "Connected, but not fullscreen. Click Fullscreen on it." }

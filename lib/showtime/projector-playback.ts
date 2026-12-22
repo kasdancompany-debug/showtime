@@ -9,6 +9,17 @@ export function setProjectorSoundBlocked(blocked: boolean): void {
   soundBlocked = blocked;
 }
 
+let fault: string | null = null;
+
+/** Picture trouble in plain words. The heartbeat carries it to the desk. */
+export function setProjectorFault(message: string | null): void {
+  fault = message;
+}
+
+export function getProjectorFault(): string | null {
+  return fault;
+}
+
 export function isProjectorSoundOn(): boolean {
   return isProjectorArmed() && !soundBlocked;
 }

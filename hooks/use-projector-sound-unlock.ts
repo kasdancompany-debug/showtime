@@ -11,6 +11,8 @@ export function useProjectorSoundUnlock() {
       if (navigator.userActivation?.hasBeenActive === false) return;
       unlockProjectorSound();
     };
+    // A click made while the page was still loading counts too.
+    if (navigator.userActivation?.hasBeenActive) unlockProjectorSound();
     window.addEventListener("click", unlock);
     window.addEventListener("keydown", unlock);
     return () => {

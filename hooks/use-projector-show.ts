@@ -17,6 +17,8 @@ type Screen = ReturnType<typeof useScreenSupabaseDisplay>;
 
 /** How long the operator desk gets to make a move before the projector makes it. */
 const DESK_GRACE_MS = 7_000;
+/** Once the desk has missed a step, the projector keeps the usual pace until the desk moves again. */
+const DESK_AWAY_GRACE_MS = 600;
 const RETRY_MS = 4_000;
 const REQUEST_MS = 6_000;
 
@@ -113,8 +115,11 @@ export function useProjectorShow(remote: Screen, beats: StoryNodeRow[]) {
   const status = event?.status;
   const stage = event ? `${event.status}:${event.current_node_id}:${event.winner}:${event.vote_ends_at}` : "";
   const running = offline !== null;
+  /** Whether the projector, not the desk, made the last move. */
+  const movedHere = useRef(false);
   useEffect(() => {
     const ev = live.current.event;
+    let graceMs = DESK_GRACE_MS;
     if (!supabase || !ev || running || !ev.autopilot) return;
     let holdMs: number;
     if (ev.status === "voting_open") {
@@ -125,15 +130,17 @@ export function useProjectorShow(remote: Screen, beats: StoryNodeRow[]) {
         status: ev.status,
         winner: ev.winner,
         winnerSource: ev.winner_source,
-        tied: true,
+        tied: live.current.tallies.a === live.current.tallies.b,
         blocked: false,
       });
       if (!step) return;
       holdMs = step.delayMs;
+      if (movedHere.current) graceMs = DESK_AWAY_GRACE_MS;
+      movedHere.current = false;
     }
     let cancelled = false;
     void (async () => {
-      await wait(holdMs + DESK_GRACE_MS);
+      await wait(holdMs + graceMs);
       while (!cancelled) {
         if (await isOffline()) {
           if (cancelled) return;
@@ -147,6 +154,7 @@ export function useProjectorShow(remote: Screen, beats: StoryNodeRow[]) {
           return;
         }
         try {
+          if (ev.status !== "voting_open") movedHere.current = true;
           await runAutopilotStep(supabase, ev, live.current.beats);
           await refreshEvent();
         } catch {

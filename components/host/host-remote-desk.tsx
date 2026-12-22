@@ -164,7 +164,10 @@ function AutopilotPanel({ op }: { op: ReturnType<typeof useOperatorSupabaseRoom>
     if (op.waitingForOperator) line = "Autopilot needs you: pick Force A or Force B, and it carries on.";
     else if (op.autopilotNext) line = `${op.autopilotNext.label} in ${nextIn}s`;
     else if (st === "setup" || st === "ready") line = "Ready. Start the first clip and the show runs itself.";
-    else if (st === "playing") line = "Clip playing. The vote opens when it ends.";
+    else if (st === "playing") 
+      line = op.currentNode?.is_ending
+        ? "Last clip playing. The show finishes when it ends."
+        : "Clip playing. The vote opens when it ends.";
     else if (st === "paused") line = "Paused. Press play to carry on.";
     else if (st === "voting_open")
       line = voteLeft === null ? "Vote held open. Close it when you are ready." : "Voting. It locks at zero.";

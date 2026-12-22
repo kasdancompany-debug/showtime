@@ -218,21 +218,18 @@ export function useScreenSupabaseDisplay() {
     };
   }, [supabase, event?.id, rtGeneration, bootstrap, refreshTallies, refreshCurrentNode, syncSupabaseEventMeta]);
 
-  const [nowMs, setNowMs] = useState(() => serverNow());
+  // Re-renders the clock while a vote is open. The time itself is read fresh on each render: a stored
+  // "now" goes stale between votes and flashes a wrong number when the next one opens.
+  const voteEndsAt = event?.status === "voting_open" ? event.vote_ends_at : null;
+  const [, tick] = useState(0);
   useEffect(() => {
-    const ev = event;
-    if (!ev || ev.status !== "voting_open" || !ev.vote_ends_at) return;
-    const id = window.setInterval(() => setNowMs(serverNow()), 250);
+    if (!voteEndsAt) return;
+    const id = window.setInterval(() => tick((n) => n + 1), 250);
     return () => window.clearInterval(id);
-  }, [event?.status, event?.vote_ends_at, event]);
+  }, [voteEndsAt]);
 
-  const countdownSec = useMemo(() => {
-    const ev = event;
-    if (!ev || ev.status !== "voting_open" || !ev.vote_ends_at) return null;
-    const end = new Date(ev.vote_ends_at).getTime();
-    if (!Number.isFinite(end)) return null;
-    return Math.max(0, Math.ceil((end - nowMs) / 1000));
-  }, [event, nowMs]);
+  const voteEndMs = voteEndsAt ? Date.parse(voteEndsAt) : Number.NaN;
+  const countdownSec = Number.isFinite(voteEndMs) ? Math.max(0, Math.ceil((voteEndMs - serverNow()) / 1000)) : null;
 
   const [nextCueFilename, setNextCueFilename] = useState<string | null>(null);
   const [nextReelSrc, setNextReelSrc] = useState<string | null>(null);

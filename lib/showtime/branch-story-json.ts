@@ -1,4 +1,5 @@
 import { inferLibraryFromNodes, parseVideoLibrary, type VideoLibraryEntry } from "@/lib/showtime/video-library";
+import { normalizeVoteSeconds } from "@/lib/showtime/vote-timer";
 import { repackSortOrder, type BranchEditorNode } from "@/lib/showtime/branch-story-validate";
 
 export const BRANCH_STORY_JSON_FORMAT = "kasdan-branch-story" as const;
@@ -16,6 +17,7 @@ export type BranchStoryJsonBeatV3 = {
   option_a_next_beat_code?: string;
   option_b_label?: string;
   option_b_next_beat_code?: string;
+  vote_seconds?: number;
   is_ending?: boolean;
 };
 
@@ -49,6 +51,7 @@ export function exportBranchStoryDocument(nodes: BranchEditorNode[], videoLibrar
       option_a_next_beat_code: n.option_a_next_node_key.trim(),
       option_b_label: n.option_b_label.trim(),
       option_b_next_beat_code: n.option_b_next_node_key.trim(),
+      vote_seconds: normalizeVoteSeconds(n.vote_seconds),
       is_ending: n.is_ending,
     })),
   };
@@ -132,6 +135,7 @@ export function importBranchStoryDocument(
       option_b_label: typeof raw.option_b_label === "string" ? raw.option_b_label : "",
       option_a_next_node_key: nextA,
       option_b_next_node_key: nextB,
+      vote_seconds: normalizeVoteSeconds(raw.vote_seconds),
       is_ending: Boolean(raw.is_ending),
       sort_order: draft.length,
     });

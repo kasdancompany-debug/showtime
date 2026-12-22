@@ -357,6 +357,8 @@ export interface Database {
 
           beat_status: string;
 
+          vote_duration_seconds: number;
+
           created_at: string;
 
         };
@@ -393,6 +395,8 @@ export interface Database {
 
           beat_status?: string;
 
+          vote_duration_seconds?: number;
+
           created_at?: string;
 
         };
@@ -428,6 +432,8 @@ export interface Database {
           operator_notes?: string;
 
           beat_status?: string;
+
+          vote_duration_seconds?: number;
 
           created_at?: string;
 
@@ -574,6 +580,14 @@ export interface Database {
         Args: { p_event_id: string };
 
         Returns: number;
+
+      };
+
+      showtime_now: {
+
+        Args: Record<string, never>;
+
+        Returns: string;
 
       };
 

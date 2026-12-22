@@ -13,6 +13,7 @@ function node(partial: Partial<StoryNodeRow> & { node_key: string; sort_order: n
     video_url: partial.video_url ?? "",
     operator_notes: "",
     beat_status: "draft",
+    vote_duration_seconds: 30,
     question: null,
     option_a_label: null,
     option_b_label: null,

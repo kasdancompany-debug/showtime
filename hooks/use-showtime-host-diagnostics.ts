@@ -33,7 +33,7 @@ export function useShowtimeHostDiagnostics() {
     eventId,
     probeRetryKey,
   );
-  const { lastHeartbeatAt, screenLikelyConnected } = useScreenPresenceFromSync(eventId);
+  const { lastHeartbeatAt, screenLikelyConnected, screenReels } = useScreenPresenceFromSync(eventId);
   const remoteLookup = useHostRemoteEventLookup(eventCode, supabaseCfg.isConfigured);
 
   const joinUrl =
@@ -55,6 +55,7 @@ export function useShowtimeHostDiagnostics() {
     realtimeStatus,
     lastScreenHeartbeatAt: lastHeartbeatAt,
     screenLikelyConnected,
+    screenReels,
     audienceConnected,
     votePhase,
     enginePhase,

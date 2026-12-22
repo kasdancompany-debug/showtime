@@ -33,6 +33,9 @@ import {
 } from "@/lib/supabase/event-room";
 import type { VoteChoice } from "@/types";
 
+/** A locked phone misses live updates, so while it is showing it also asks where the show is. */
+const CATCH_UP_MS = 7_000;
+
 export type JoinMobileTransport = "na" | "connecting" | "subscribed" | "channel_error" | "timed_out";
 
 export function useJoinMobileVote(eventCodeRaw: string) {
@@ -184,6 +187,42 @@ export function useJoinMobileVote(eventCodeRaw: string) {
 
   const eventId = event?.id;
 
+  const liveUpdates = useRef(0);
+  const catchUp = useCallback(async () => {
+    if (!supabase || document.visibilityState !== "visible") return;
+    const seen = liveUpdates.current;
+    try {
+      const fresh = await getEventByCode(supabase, code);
+      // A live update that landed meanwhile is newer than this answer.
+      if (!fresh || seen !== liveUpdates.current) return;
+      if (JSON.stringify(fresh) === JSON.stringify(eventRef.current)) return;
+      setEvent(fresh);
+      await refreshVoteNode(fresh);
+    } catch {
+      /* asked again shortly */
+    }
+  }, [supabase, code, refreshVoteNode]);
+
+  useEffect(() => {
+    if (!eventId) return;
+    // Spread out, so a full room doesn't ask in the same instant.
+    let timer = 0;
+    let done = false;
+    const next = () => {
+      if (done) return;
+      timer = window.setTimeout(() => void catchUp().finally(next), CATCH_UP_MS * (0.75 + Math.random() * 0.5));
+    };
+    next();
+    return () => {
+      done = true;
+      window.clearTimeout(timer);
+    };
+  }, [eventId, catchUp]);
+
+  useEffect(() => {
+    if (transport === "subscribed") void catchUp();
+  }, [transport, catchUp]);
+
   useEffect(() => {
     if (!supabase || !eventId) return;
     let cancelled = false;
@@ -205,6 +244,7 @@ export function useJoinMobileVote(eventCodeRaw: string) {
         async (payload) => {
           const row = payload.new as EventRow;
           if (row?.id) {
+            liveUpdates.current += 1;
             setEvent(row);
             await refreshVoteNode(row);
           }
@@ -223,7 +263,9 @@ export function useJoinMobileVote(eventCodeRaw: string) {
 
     const onOnline = () => setRtNonce((n) => n + 1);
     const onVis = () => {
-      if (document.visibilityState === "visible") setRtNonce((n) => n + 1);
+      if (document.visibilityState !== "visible") return;
+      void catchUp();
+      setRtNonce((n) => n + 1);
     };
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVis);
@@ -235,7 +277,7 @@ export function useJoinMobileVote(eventCodeRaw: string) {
       document.removeEventListener("visibilitychange", onVis);
       void supabase.removeChannel(ch);
     };
-  }, [supabase, eventId, rtNonce, refreshVoteNode]);
+  }, [supabase, eventId, rtNonce, refreshVoteNode, catchUp]);
 
   const acceptingJoins = Boolean(event && event.status !== "setup" && event.status !== "ended");
 

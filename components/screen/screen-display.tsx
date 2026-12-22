@@ -24,6 +24,7 @@ import { useProjectorFullscreenLock } from "@/hooks/use-projector-fullscreen-loc
 import { useScreenSupabaseDisplay } from "@/hooks/use-screen-supabase-display";
 import { useProjectorShow } from "@/hooks/use-projector-show";
 import { useProjectorSoundTest } from "@/hooks/use-projector-sound-test";
+import { useProjectorSoundUnlock } from "@/hooks/use-projector-sound-unlock";
 import { useWakeLock } from "@/hooks/use-wake-lock";
 import { COIN_FLIP_MS } from "@/lib/showtime/autopilot";
 import { syncServerClock } from "@/lib/showtime/server-clock";
@@ -773,6 +774,7 @@ export function ScreenDisplay() {
     remote.event?.status === "setup" || remote.event?.status === "ready",
   );
   useWakeLock();
+  useProjectorSoundUnlock();
   // Backup: the operator desk normally locks the vote first.
   useAutoCloseVote(remote.supabase, offline ? null : remote.event, 3_000);
 

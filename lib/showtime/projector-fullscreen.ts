@@ -1,4 +1,3 @@
-import { clearProjectorArmed } from "@/lib/showtime/projector-arm";
 import { onProjectorFullscreenEntered } from "@/lib/showtime/projector-playback";
 
 const WANTS_FULLSCREEN_KEY = "kasdan.projectorWantsFullscreen";
@@ -58,10 +57,9 @@ export async function enterProjectorFullscreen(): Promise<boolean> {
   }
 }
 
-/** Operator or Esc — leave fullscreen and stop auto re-entering. */
+/** Operator or Esc — leave fullscreen and stop auto re-entering. Sound stays on. */
 export async function exitProjectorFullscreen(): Promise<void> {
   clearWantsProjectorFullscreen();
-  clearProjectorArmed();
   if (typeof document === "undefined") return;
   try {
     if (document.fullscreenElement) await document.exitFullscreen();

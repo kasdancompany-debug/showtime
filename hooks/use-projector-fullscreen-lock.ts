@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 
-import { clearProjectorArmed } from "@/lib/showtime/projector-arm";
 import {
   clearWantsProjectorFullscreen,
   markWantsProjectorFullscreen,
@@ -48,7 +47,6 @@ export function useProjectorFullscreenLock(deps: unknown[] = []) {
       if (e.key !== "Escape") return;
       escDismissedAt = Date.now();
       clearWantsProjectorFullscreen();
-      clearProjectorArmed();
     };
 
     document.addEventListener("fullscreenchange", onFullscreenChange);

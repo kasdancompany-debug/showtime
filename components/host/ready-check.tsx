@@ -103,7 +103,7 @@ export function ReadyCheck({
       add(
         s.sound
           ? { name: "Sound", level: "ok", detail: "Switched on. Play the test sound to hear it in the room." }
-          : { name: "Sound", level: "warn", detail: "Off until someone clicks Fullscreen on the big screen." },
+          : { name: "Sound", level: "warn", detail: "Off until someone clicks the big screen once." },
       );
     }
 

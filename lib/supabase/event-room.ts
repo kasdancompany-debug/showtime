@@ -47,6 +47,36 @@ export async function updateEvent(
   if (error) throw error;
 }
 
+/**
+ * Applies `patch` only if the room is still where the caller last saw it, so a second desk, a double
+ * click or a late autopilot step can't skip or replay part of the show.
+ */
+export async function updateEventFrom(
+  client: SupabaseClient<Database>,
+  from: Pick<EventRow, "id" | "status" | "current_node_id">,
+  patch: Database["public"]["Tables"]["events"]["Update"],
+): Promise<void> {
+  let query = client.from("events").update(patch).eq("id", from.id).eq("status", from.status);
+  if (from.current_node_id) query = query.eq("current_node_id", from.current_node_id);
+  const { error } = await query;
+  if (error) throw error;
+}
+
+/** Locks a vote that is still open and past its deadline. Does nothing otherwise. */
+export async function closeExpiredVote(
+  client: SupabaseClient<Database>,
+  eventId: string,
+  serverNowIso: string,
+): Promise<void> {
+  const { error } = await client
+    .from("events")
+    .update({ status: "voting_closed" })
+    .eq("id", eventId)
+    .eq("status", "voting_open")
+    .lte("vote_ends_at", serverNowIso);
+  if (error) throw error;
+}
+
 export async function deleteVotesForEvent(client: SupabaseClient<Database>, eventId: string): Promise<void> {
   const { error } = await client.from("votes").delete().eq("event_id", eventId);
   if (error) throw error;

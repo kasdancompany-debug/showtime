@@ -23,6 +23,7 @@ import {
 } from "@/lib/join/supabase-room";
 import { attemptHostedVoteDelivery } from "@/lib/join/vote-sync-http";
 import { friendlySupabaseError } from "@/lib/supabase/operator-errors";
+import { syncServerClock } from "@/lib/showtime/server-clock";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   getEventByCode,
@@ -38,6 +39,10 @@ export type JoinMobileTransport = "na" | "connecting" | "subscribed" | "channel_
 export function useJoinMobileVote(eventCodeRaw: string) {
   const code = eventCodeRaw.toUpperCase();
   const supabase = useMemo(() => (typeof window !== "undefined" ? createSupabaseBrowserClient() : null), []);
+
+  useEffect(() => {
+    if (supabase) void syncServerClock(supabase);
+  }, [supabase]);
 
   const [hydrated, setHydrated] = useState(false);
   const [persist, setPersist] = useState<RoomParticipantRuntime | null>(null);

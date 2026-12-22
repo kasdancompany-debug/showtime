@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { BranchEditorNode } from "@/lib/showtime/branch-story-validate";
 import type { VideoLibraryEntry } from "@/lib/showtime/video-library";
+import { normalizeVoteSeconds } from "@/lib/showtime/vote-timer";
 import { toEventVideoLibraryJson } from "@/lib/showtime/video-library";
 import type { Database, Json } from "@/lib/supabase/database.types";
 
@@ -56,6 +57,7 @@ export async function replaceStoryNodesForEvent(
     option_b_label: n.is_ending ? null : n.option_b_label.trim() || null,
     option_a_next_node_key: null,
     option_b_next_node_key: null,
+    vote_duration_seconds: normalizeVoteSeconds(n.vote_seconds),
     is_ending: n.is_ending,
     sort_order: n.sort_order,
   }));

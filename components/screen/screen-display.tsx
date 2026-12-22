@@ -21,6 +21,9 @@ import { useJoinBaseUrl } from "@/hooks/use-join-base-url";
 import { useLocalPreviewVoteMirror } from "@/hooks/use-local-preview-vote-mirror";
 import { useProjectorFullscreenLock } from "@/hooks/use-projector-fullscreen-lock";
 import { useScreenSupabaseDisplay } from "@/hooks/use-screen-supabase-display";
+import { useAutoCloseVote } from "@/hooks/use-auto-close-vote";
+import { useLocalReels } from "@/hooks/use-local-reels";
+import { localReelUrl } from "@/lib/showtime/local-reels";
 import { useScreenSurfaceHeartbeat } from "@/hooks/use-screen-surface-heartbeat";
 import { useShowtimeConnection } from "@/hooks/use-showtime-connection";
 import { getJoinUrl } from "@/lib/join/get-join-url";
@@ -30,7 +33,7 @@ import { resolvePosterImageUrl } from "@/lib/showtime/poster-image-url";
 import { resolveStoryVideoUrl } from "@/lib/showtime/video-url";
 import { useMockEventStore } from "@/lib/store/mock-event-store";
 import { getNode } from "@/lib/story-engine/graph";
-import { updateEvent } from "@/lib/supabase/event-room";
+import { updateEventFrom } from "@/lib/supabase/event-room";
 import { withPlaybackCommand } from "@/lib/supabase/playback-command";
 import { cn } from "@/lib/utils";
 
@@ -734,7 +737,10 @@ export function ScreenDisplay() {
   useHostSupabaseRoomSync();
   const storeEventId = useMockEventStore((s) => s.eventId);
   const screen = useScreenSupabaseDisplay();
-  useScreenSurfaceHeartbeat(screen.event?.id ?? storeEventId);
+  const reels = useLocalReels(screen.supabase, screen.event?.id, screen.event?.current_node_id ?? undefined);
+  useScreenSurfaceHeartbeat(screen.event?.id ?? storeEventId, reels);
+  // Backup: the operator desk normally locks the vote first.
+  useAutoCloseVote(screen.supabase, screen.event, 3_000);
 
   const { snapshot: connection } = useShowtimeConnection();
   const { windowOrigin } = useJoinBaseUrl();
@@ -780,25 +786,29 @@ export function ScreenDisplay() {
     const node = screen.currentNode;
     if (!supabase || !ev?.id || !node) return;
     if (ev.status !== "playing") return;
-    try {
-      const staff = await ensureStaffSession(supabase);
-      if (!staff.ok) return;
-      if (node.is_ending) {
-        await updateEvent(supabase, ev.id, {
-          status: "ended",
-          winner: null,
-          vote_ends_at: null,
-          ...withPlaybackCommand("load", { playback_position_seconds: 0 }),
-        });
-      } else {
-        await updateEvent(supabase, ev.id, {
-          status: "video_ended",
-          vote_ends_at: null,
-          ...withPlaybackCommand("pause"),
-        });
+    // The show waits on this update, so ride out a short network drop. It only applies while the
+    // room is still playing this beat, so a late retry can't undo what the operator did meanwhile.
+    for (let attempt = 0; attempt < 15; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 2_000));
+      try {
+        const staff = await ensureStaffSession(supabase);
+        if (!staff.ok) continue;
+        await updateEventFrom(
+          supabase,
+          ev,
+          node.is_ending
+            ? {
+                status: "ended",
+                winner: null,
+                vote_ends_at: null,
+                ...withPlaybackCommand("load", { playback_position_seconds: 0 }),
+              }
+            : { status: "video_ended", vote_ends_at: null, ...withPlaybackCommand("pause") },
+        );
+        return;
+      } catch {
+        /* try again */
       }
-    } catch {
-      /* ignore */
     }
   }, [screen.supabase, screen.event, screen.currentNode]);
 
@@ -806,6 +816,15 @@ export function ScreenDisplay() {
     if (!screen.currentNode) return null;
     return resolveStoryVideoUrl(screen.currentNode.video_url, origin);
   }, [screen.currentNode, origin]);
+
+  // Pick the saved copy when a beat is cued, then stay on that source: swapping mid-clip restarts it.
+  const sourceKey = `${screen.currentNode?.id ?? ""}|${resolvedSrc ?? ""}`;
+  const bestSrc = resolvedSrc ? (localReelUrl(resolvedSrc) ?? resolvedSrc) : null;
+  const [source, setSource] = useState({ key: sourceKey, src: bestSrc });
+  if (source.key !== sourceKey || (st === "ready" && source.src !== bestSrc)) {
+    setSource({ key: sourceKey, src: bestSrc });
+  }
+  const playbackSrc = source.key === sourceKey ? source.src : bestSrc;
 
   const localPreview = !screen.supabaseConfigured;
 
@@ -1077,8 +1096,8 @@ export function ScreenDisplay() {
           <ScreenHostedVideo
             eventId={ev.id}
             mediaInstanceId={screen.currentNode.id}
-            src={resolvedSrc}
-            prefetchSrcs={screen.prefetchReelSrcs}
+            src={playbackSrc ?? resolvedSrc}
+            prefetchSrcs={screen.prefetchReelSrcs.filter((u) => !localReelUrl(u))}
             operatorVideoRef={screen.currentNode.video_url ?? ""}
             roomStatus={roomStatus}
             playbackCommand={ev.playback_command}

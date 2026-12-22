@@ -16,6 +16,7 @@ import { useShowtimeHostDiagnostics } from "@/hooks/use-showtime-host-diagnostic
 import { LOOPBACK_WARNING } from "@/lib/join/get-join-url";
 import { getJoinUrl } from "@/lib/join/get-join-url";
 import { openOrFocusProjector } from "@/lib/showtime/projector-arm";
+import { serverNow } from "@/lib/showtime/server-clock";
 import { showtimeSyncModeLabel } from "@/lib/showtime/sync-mode";
 import { hasStoryVideoUrl } from "@/lib/showtime/video-url";
 import { getExperienceById } from "@/lib/supabase/experiences";
@@ -141,6 +142,93 @@ function ConfirmDialog({
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Autopilot switch, what happens next, and the live vote clock. */
+function AutopilotPanel({ op }: { op: ReturnType<typeof useOperatorSupabaseRoom> }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => tick((n) => n + 1), 250);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const st = op.event?.status;
+  const endsAt = st === "voting_open" ? op.event?.vote_ends_at : null;
+  const voteLeft = endsAt ? Math.max(0, Math.ceil((Date.parse(endsAt) - serverNow()) / 1000)) : null;
+  const nextIn = op.autopilotNext ? Math.max(0, Math.ceil((op.autopilotNext.at - Date.now()) / 1000)) : null;
+
+  let line = "You are running the show. The vote clock still locks voting at zero.";
+  if (op.autopilot) {
+    if (op.waitingForOperator) line = "Autopilot needs you: pick Force A or Force B, and it carries on.";
+    else if (op.autopilotNext) line = `${op.autopilotNext.label} in ${nextIn}s`;
+    else if (st === "setup" || st === "ready") line = "Ready. Start the first clip and the show runs itself.";
+    else if (st === "playing") line = "Clip playing. The vote opens when it ends.";
+    else if (st === "paused") line = "Paused. Press play to carry on.";
+    else if (st === "voting_open")
+      line = voteLeft === null ? "Vote held open. Close it when you are ready." : "Voting. It locks at zero.";
+    else if (st === "ended") line = "Show finished.";
+    else line = op.primary.reason ?? "Working…";
+  }
+
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--host-divider)] bg-black/25 p-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold text-[var(--kc-cream)]">
+          Autopilot {op.autopilot ? "on" : "off"}
+        </p>
+        <p
+          className={cn(
+            "mt-0.5 text-sm",
+            op.waitingForOperator ? "font-semibold text-[var(--sh-gold)]" : "text-[var(--kc-cream-dim)]",
+          )}
+          role={op.waitingForOperator ? "alert" : undefined}
+        >
+          {line}
+        </p>
+      </div>
+      {st === "voting_open" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {voteLeft !== null ? (
+            <span role="timer" className="text-2xl font-bold tabular-nums text-[var(--kc-cream)]">
+              {voteLeft}s
+            </span>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="rounded-lg"
+            disabled={op.busy}
+            onClick={() => void op.adjustVoteClock(15)}
+          >
+            {voteLeft === null ? "Start 15s countdown" : "Add 15s"}
+          </Button>
+          {voteLeft !== null ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-lg"
+              disabled={op.busy}
+              onClick={() => void op.adjustVoteClock(null)}
+            >
+              Stop clock
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      <Button
+        type="button"
+        variant={op.autopilot ? "outline" : "default"}
+        size="sm"
+        className="rounded-lg"
+        aria-pressed={op.autopilot}
+        onClick={() => op.setAutopilot(!op.autopilot)}
+      >
+        {op.autopilot ? "Take over" : "Resume autopilot"}
+      </Button>
     </div>
   );
 }
@@ -507,6 +595,13 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
                   Test screen
                 </Button>
               </div>
+              {diagnostics.screenReels ? (
+                <p className="mt-2 text-[11px] leading-snug text-[var(--kc-cream-dim)]" role="status">
+                  {diagnostics.screenReels.ready >= diagnostics.screenReels.total
+                    ? `All ${diagnostics.screenReels.total} clips saved on the projector computer.`
+                    : `Saving clips to the projector computer: ${diagnostics.screenReels.ready} of ${diagnostics.screenReels.total}. Wait for this before you start.`}
+                </p>
+              ) : null}
               {screenTestNotice ? (
                 <p className="mt-2 text-[11px] leading-snug text-[var(--kc-cream-dim)]" role="status">
                   {screenTestNotice}
@@ -620,7 +715,8 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
 
         <div className="mt-4 border-t border-[var(--host-divider)] pt-4">
           <div className="kc-gold-rule mb-3 max-w-[min(100%,12rem)] opacity-80" aria-hidden />
-          <p className={statLabel}>Next action (recommended)</p>
+          {op.event ? <AutopilotPanel op={op} /> : null}
+          <p className={statLabel}>{op.autopilot ? "Do it now" : "Next action (recommended)"}</p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--kc-cream)]">{op.nextInstruction}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button

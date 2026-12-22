@@ -6,6 +6,7 @@ import Link from "next/link";
 import { LiveDot, RedRule, ShowtimeSymbol, ShowtimeWordmark, StageBackdrop, type LiveDotStatus } from "@/components/brand";
 import { JoinDebugFooter } from "@/components/join/join-debug-footer";
 import { useJoinMobileVote } from "@/hooks/use-join-mobile-vote";
+import { serverNow } from "@/lib/showtime/server-clock";
 import type { JoinMobileTransport } from "@/hooks/use-join-mobile-vote";
 import type { VoteChoice } from "@/types";
 import { cn } from "@/lib/utils";
@@ -65,11 +66,11 @@ function Stage({ children, className }: { children: React.ReactNode; className?:
 
 /** Time left on the open vote — display only; the server decides when the vote closes. */
 function VoteClock({ endsAt }: { endsAt: string | null | undefined }) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   const [span, setSpan] = useState({ key: endsAt ?? "", max: 0 });
 
   useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 250);
+    const t = window.setInterval(() => setNow(serverNow()), 250);
     return () => window.clearInterval(t);
   }, []);
 

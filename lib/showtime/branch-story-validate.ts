@@ -1,5 +1,6 @@
 import type { Database } from "@/lib/supabase/database.types";
 
+import { DEFAULT_VOTE_SECONDS } from "@/lib/showtime/vote-timer";
 import { analyzeStoryBeatVideoUrl, hasStoryVideoUrl } from "@/lib/showtime/video-url";
 
 export type StoryNodeRow = Database["public"]["Tables"]["story_nodes"]["Row"];
@@ -24,6 +25,8 @@ export type BranchEditorNode = {
   option_b_label: string;
   option_a_next_node_key: string;
   option_b_next_node_key: string;
+  /** How long the vote stays open. Missing = the 30-second default. */
+  vote_seconds?: number;
   is_ending: boolean;
   sort_order: number;
 };
@@ -47,6 +50,7 @@ export function rowsToEditorNodes(rows: StoryNodeRow[]): BranchEditorNode[] {
       option_b_label: r.option_b_label ?? "",
       option_a_next_node_key: r.option_a_next_node_key ?? "",
       option_b_next_node_key: r.option_b_next_node_key ?? "",
+      vote_seconds: r.vote_duration_seconds ?? DEFAULT_VOTE_SECONDS,
       is_ending: r.is_ending,
       sort_order: r.sort_order,
     }));

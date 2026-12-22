@@ -15,6 +15,7 @@ import {
   type StoryNodeRow,
 } from "@/lib/supabase/event-room";
 import { readStoredOperatorCode, readUrlRoomCode, writeStoredOperatorCode } from "@/lib/showtime/operator-session";
+import { serverNow } from "@/lib/showtime/server-clock";
 import { displayStoryVideoFilename, resolveStoryVideoUrl } from "@/lib/showtime/video-url";
 
 function resolveScreenRoomCode(): string {
@@ -131,7 +132,8 @@ export function useScreenSupabaseDisplay() {
     } catch (e) {
       if (generation !== bootstrapGenerationRef.current) return;
       setError(friendlySupabaseError(e));
-      setEvent(null);
+      // A dropped connection must not blank a film that is already showing.
+      if (!eventRef.current) setEvent(null);
     } finally {
       if (generation === bootstrapGenerationRef.current) setLoading(false);
     }
@@ -216,11 +218,11 @@ export function useScreenSupabaseDisplay() {
     };
   }, [supabase, event?.id, rtGeneration, bootstrap, refreshTallies, refreshCurrentNode, syncSupabaseEventMeta]);
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => serverNow());
   useEffect(() => {
     const ev = event;
     if (!ev || ev.status !== "voting_open" || !ev.vote_ends_at) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    const id = window.setInterval(() => setNowMs(serverNow()), 250);
     return () => window.clearInterval(id);
   }, [event?.status, event?.vote_ends_at, event]);
 

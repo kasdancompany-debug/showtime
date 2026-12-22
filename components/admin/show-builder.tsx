@@ -30,6 +30,7 @@ import { ShowBuilderExperiencePanel } from "@/components/admin/show-builder-expe
 import { HowShowtimeWorksPanel, InlineHint } from "@/components/admin/show-builder-onboarding";
 import { formatBuilderError } from "@/lib/admin/format-builder-error";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { normalizeVoteSeconds, VOTE_SECONDS_CHOICES } from "@/lib/showtime/vote-timer";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -1829,6 +1830,24 @@ export function ShowBuilder({ experienceId }: { experienceId?: string } = {}) {
                               <Label htmlFor="opt-b">Option B</Label>
                               <Input id="opt-b" value={selected.option_b_label} onChange={(e) => updateNode(selectedKey, { option_b_label: e.target.value })} />
                             </div>
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="vote-seconds">Voting time</Label>
+                            <select
+                              id="vote-seconds"
+                              className="border-input bg-background flex h-9 w-full rounded-md border px-2 text-sm"
+                              value={normalizeVoteSeconds(selected.vote_seconds)}
+                              onChange={(e) => updateNode(selectedKey, { vote_seconds: Number(e.target.value) })}
+                            >
+                              {[...new Set([...VOTE_SECONDS_CHOICES, normalizeVoteSeconds(selected.vote_seconds)])]
+                                .sort((a, b) => a - b)
+                                .map((s) => (
+                                  <option key={s} value={s}>
+                                    {s} seconds
+                                  </option>
+                                ))}
+                            </select>
+                            <InlineHint>Voting locks by itself when the countdown reaches zero.</InlineHint>
                           </div>
                         </section>
                         <section className="space-y-3">

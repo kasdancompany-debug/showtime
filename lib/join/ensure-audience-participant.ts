@@ -56,6 +56,7 @@ export async function reconcileAudienceParticipant(
   }
 
   let audienceMemberId: string | null = null;
+  let checked = true;
   if (supabase && eventId && stored?.participantId) {
     try {
       audienceMemberId = await fetchAudienceMemberIdForCurrentUser(supabase, eventId, stored.participantId);
@@ -65,6 +66,7 @@ export async function reconcileAudienceParticipant(
         audienceMemberId,
       });
     } catch (e) {
+      checked = false;
       joinLifecycleLog("participant validation failed", {
         roomCode: room,
         error: e instanceof Error ? e.message : String(e),
@@ -96,6 +98,16 @@ export async function reconcileAudienceParticipant(
       registrationStatus: "fresh",
       audienceMemberId: null,
       resetReason,
+    };
+  }
+
+  // A dropped request says nothing about the seat, so keep it.
+  if (!checked && stored.joined && stored.audienceMemberId) {
+    return {
+      participant: stored,
+      registrationStatus: "registered",
+      audienceMemberId: stored.audienceMemberId,
+      resetReason: null,
     };
   }
 

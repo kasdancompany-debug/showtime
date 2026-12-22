@@ -82,9 +82,20 @@ export function useJoinMobileVote(eventCodeRaw: string) {
     setHydrated(true);
   }, [code]);
 
+  const joinRoomRef = useRef<((name: string, table: string) => Promise<void>) | null>(null);
   const runReconcile = useCallback(async () => {
     const ev = eventRef.current;
     const result = await reconcileAudienceParticipant(supabase, code, ev?.id ?? null);
+    const { displayName, tableNumber } = result.participant;
+    // The show was reset after this guest came in: take the seat again without asking them.
+    if (ev && ev.status !== "setup" && !result.audienceMemberId && displayName?.trim() && joinRoomRef.current) {
+      try {
+        await joinRoomRef.current(displayName, tableNumber ?? "");
+        return;
+      } catch {
+        /* fall back to the form */
+      }
+    }
     mergePersist(result.participant);
     setRegistrationStatus(result.registrationStatus);
     setAudienceMemberId(result.audienceMemberId);
@@ -97,6 +108,12 @@ export function useJoinMobileVote(eventCodeRaw: string) {
     if (!hydrated || !remoteReady) return;
     void runReconcile();
   }, [hydrated, remoteReady, event?.id, runReconcile]);
+
+  /* Check the seat again when doors open and before each vote. */
+  const seatCheck = event?.status === "ready" || event?.status === "voting_open" ? `${event.status}:${event.current_node_id}` : "";
+  useEffect(() => {
+    if (seatCheck && persistRef.current?.displayName?.trim()) void runReconcile();
+  }, [seatCheck, runReconcile]);
 
   const refreshVoteNode = useCallback(
     async (ev: EventRow | null) => {
@@ -188,23 +205,26 @@ export function useJoinMobileVote(eventCodeRaw: string) {
   const eventId = event?.id;
 
   const liveUpdates = useRef(0);
+  const [outOfTouch, setOutOfTouch] = useState(false);
   const catchUp = useCallback(async () => {
     if (!supabase || document.visibilityState !== "visible") return;
     const seen = liveUpdates.current;
     try {
       const fresh = await getEventByCode(supabase, code);
+      setOutOfTouch(false);
       // A live update that landed meanwhile is newer than this answer.
       if (!fresh || seen !== liveUpdates.current) return;
       if (JSON.stringify(fresh) === JSON.stringify(eventRef.current)) return;
+      setLoadError(null);
       setEvent(fresh);
       await refreshVoteNode(fresh);
     } catch {
-      /* asked again shortly */
+      setOutOfTouch(true);
     }
   }, [supabase, code, refreshVoteNode]);
 
   useEffect(() => {
-    if (!eventId) return;
+    if (!remoteReady) return;
     // Spread out, so a full room doesn't ask in the same instant.
     let timer = 0;
     let done = false;
@@ -217,7 +237,7 @@ export function useJoinMobileVote(eventCodeRaw: string) {
       done = true;
       window.clearTimeout(timer);
     };
-  }, [eventId, catchUp]);
+  }, [remoteReady, catchUp]);
 
   useEffect(() => {
     if (transport === "subscribed") void catchUp();
@@ -387,6 +407,10 @@ export function useJoinMobileVote(eventCodeRaw: string) {
     },
     [supabase, event, mergePersist, code],
   );
+
+  useEffect(() => {
+    joinRoomRef.current = joinRoom;
+  }, [joinRoom]);
 
   const castVote = useCallback(
     async (choice: VoteChoice): Promise<"ok" | "duplicate" | "blocked" | "queued"> => {
@@ -559,6 +583,7 @@ export function useJoinMobileVote(eventCodeRaw: string) {
     votePending,
     transport,
     reconnecting,
+    outOfTouch,
     joinRoom,
     castVote,
     leaveRoom,

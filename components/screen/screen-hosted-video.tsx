@@ -5,10 +5,12 @@ import { broadcastEventSync } from "@/lib/realtime/event-sync";
 import type { PlaybackCmd } from "@/lib/supabase/database.types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { readClipPosition, saveClipPosition } from "@/lib/showtime/clip-position";
+import { startWatch, watchClip } from "@/lib/showtime/clip-watchdog";
 import { isProjectorArmed } from "@/lib/showtime/projector-arm";
 import { reassertProjectorFullscreenIfWanted } from "@/lib/showtime/projector-fullscreen";
 import {
   applyProjectorElementAudio,
+  setProjectorFault,
   setProjectorSoundBlocked,
   shouldPreferProjectorSound,
 } from "@/lib/showtime/projector-playback";
@@ -26,10 +28,12 @@ type Props = {
   /** Supabase `story_nodes.id` — new beat swaps `src` on the same element (no remount flash). */
   mediaInstanceId: string;
   src: string;
+  /** The clip's other copy (saved or online), tried when this one won't play. */
+  fallbackSrc?: string;
+  /** Whether the show may move past a clip that can't be played. */
+  maySkip?: boolean;
   /** Warm candidate reels (both A/B branches while voting, the winner once revealed) so branch advance starts without a stall. */
   prefetchSrcs?: string[];
-  /** Operator-entered URL/path from the story beat (shown on load errors when useful). */
-  operatorVideoRef?: string;
   /** Room status for this surface — `load` runs in `ready` too (cue without autoplay). */
   roomStatus: ScreenRoomStatus;
   playbackCommand: PlaybackCmd;
@@ -181,8 +185,9 @@ export function ScreenHostedVideo({
   eventId,
   mediaInstanceId,
   src,
+  fallbackSrc = "",
+  maySkip = false,
   prefetchSrcs = [],
-  operatorVideoRef = "",
   roomStatus,
   playbackCommand,
   playbackCommandId,
@@ -195,7 +200,6 @@ export function ScreenHostedVideo({
   const client = useMemo(() => createSupabaseBrowserClient(), []);
   const [objectFit, setObjectFit] = useState<"contain" | "cover">("cover");
   const [faultKind, setFaultKind] = useState<ScreenVideoFaultKind>("none");
-  const [faultCopy, setFaultCopy] = useState<{ headline: string; hint: string } | null>(null);
   const [reelRevealed, setReelRevealed] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
   const [needsClick, setNeedsClick] = useState(false);
@@ -224,6 +228,7 @@ export function ScreenHostedVideo({
 
   const reportFault = useCallback(
     (message: string) => {
+      setProjectorFault(message);
       void broadcastEventSync(client, eventId, {
         type: "projection_alert",
         kind: "video_error",
@@ -235,7 +240,7 @@ export function ScreenHostedVideo({
 
   const clearFault = useCallback(() => {
     setFaultKind("none");
-    setFaultCopy(null);
+    setProjectorFault(null);
   }, []);
 
   useEffect(() => {
@@ -297,10 +302,6 @@ export function ScreenHostedVideo({
       if (v.error) return;
       if (v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return;
       setFaultKind("stall_timeout");
-      setFaultCopy({
-        headline: "Video failed to load",
-        hint: "Loading took too long (timeout). The file may be very large, the network is slow, or the server is not responding. Check the URL and CDN.",
-      });
       reportFault("Video load timeout (stalled)");
     }, LOAD_STALL_MS);
   }, [reportFault]);
@@ -320,6 +321,7 @@ export function ScreenHostedVideo({
     };
     const onPlaying = () => {
       disarmLoadTimeout();
+      setFaultKind("none");
       if (isProjectorArmed() && el.muted && !needsClickRef.current) {
         applyProjectorElementAudio(el, true);
       }
@@ -433,10 +435,6 @@ export function ScreenHostedVideo({
             return true;
           }
           setFaultKind("autoplay_blocked");
-          setFaultCopy({
-            headline: "Browser blocked playback",
-            hint: "Tap Fullscreen (bottom-right) once — the picture will play.",
-          });
           reportFault("Autoplay / play() blocked (NotAllowedError)");
           return true;
         }
@@ -455,10 +453,6 @@ export function ScreenHostedVideo({
         if (isBenignPlayInterrupt(e)) return;
         reportFault(e instanceof Error ? e.message : "play() failed");
         setFaultKind("load_failed");
-        setFaultCopy({
-          headline: "Video failed to load",
-          hint: e instanceof Error ? e.message : "play() failed",
-        });
       }
     })();
 
@@ -484,13 +478,80 @@ export function ScreenHostedVideo({
     };
   }, [disarmLoadTimeout]);
 
+  const maySkipRef = useRef(maySkip);
+  const onEndedRef = useRef(onEnded);
+  useEffect(() => {
+    maySkipRef.current = maySkip;
+    onEndedRef.current = onEnded;
+  });
+
+  /** Watches a clip that should be playing and gets it moving again if it stops. */
+  useEffect(() => {
+    if (roomStatus !== "playing") return;
+    let state = startWatch(Date.now());
+    let at = 0;
+    const reopen = (from: string) => {
+      const el = ref.current;
+      if (!el) return;
+      el.addEventListener(
+        "loadedmetadata",
+        () => {
+          // Past a second attempt, step over the spot it stopped at.
+          if (at > 0) el.currentTime = Math.min(at + (state.tries > 2 ? 1.5 : 0), Math.max(0, el.duration - 0.5));
+        },
+        { once: true },
+      );
+      if (el.src !== from) el.src = from;
+      el.load();
+      setReelRevealed(true);
+      void attemptProjectorPlayback(el, shouldPreferProjectorSound()).catch(() => undefined);
+    };
+    const id = window.setInterval(() => {
+      const el = ref.current;
+      if (!el || el.ended || document.visibilityState !== "visible") {
+        state = { ...state, since: Date.now() };
+        return;
+      }
+      if (!el.error && el.currentTime > 0) at = el.currentTime;
+      const result = watchClip(state, {
+        now: Date.now(),
+        time: el.currentTime,
+        failed: Boolean(el.error),
+        halted: el.paused && el.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA,
+        maySkip: maySkipRef.current,
+      });
+      state = result.state;
+      switch (result.action) {
+        case "recovered":
+          clearFault();
+          break;
+        case "resume":
+          void attemptProjectorPlayback(el, shouldPreferProjectorSound()).catch(() => undefined);
+          break;
+        case "reload":
+          setProjectorFault("The clip stopped. The big screen is reopening it.");
+          reopen(el.currentSrc || el.src);
+          break;
+        case "other_source":
+          setProjectorFault("The clip won’t play. The big screen is trying its other copy.");
+          reopen(fallbackSrc || el.currentSrc || el.src);
+          break;
+        case "skip":
+          reportFault("A clip couldn’t be played, so the show moved past it.");
+          void onEndedRef.current();
+          break;
+      }
+    }, 1_000);
+    return () => window.clearInterval(id);
+  }, [roomStatus, mediaInstanceId, playbackCommandId, fallbackSrc, clearFault, reportFault]);
+
   /**
    * `visuallyObscured` means a title slate is covering this element on purpose (pre-show,
    * between beats) — a load/decode failure underneath it is an operator concern (already
    * broadcast via reportFault to /host), not something the audience should see dumped on the
    * projector. Only surface the overlay once the video is actually meant to be visible.
    */
-  const showFaultOverlay = faultKind !== "none" && faultCopy && !visuallyObscured;
+  const showFaultOverlay = faultKind !== "none" && !visuallyObscured;
   const showReelPicture = !visuallyObscured && reelRevealed && !fadingOut;
 
   return (
@@ -534,16 +595,11 @@ export function ScreenHostedVideo({
           const el = ref.current;
           if (!el?.error) {
             setFaultKind("load_failed");
-            setFaultCopy({
-              headline: "Video failed to load",
-              hint: "This reel could not be reached from the big screen. It may still be loading.",
-            });
             reportFault("Video element error (unknown code)");
             return;
           }
           const mapped = mapMediaErrorMessage(el);
           setFaultKind(mapped.kind === "network" ? "network" : "load_failed");
-          setFaultCopy({ headline: mapped.headline, hint: mapped.hint });
           reportFault(`Video element error: ${mapped.headline}`);
         }}
       />
@@ -555,21 +611,12 @@ export function ScreenHostedVideo({
       ) : null}
       {showFaultOverlay ? (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-[var(--sh-black)] px-6 text-center">
-          <p className="sh-eyebrow !text-[var(--sh-red-hot)]">Projection check</p>
-          <p className="sh-display text-[clamp(1.75rem,5vw,3.5rem)]">{faultCopy.headline}</p>
-          <p className="max-w-lg text-[clamp(0.95rem,2.2vw,1.15rem)] text-[var(--sh-cream-dim)]">{faultCopy.hint}</p>
-          {faultKind !== "autoplay_blocked" ? (
-            <div className="max-w-[min(100%,52rem)] space-y-2 text-left">
-              <p className="sh-caption !text-[10px]">Tried to open</p>
-              <p className="break-all font-mono text-[clamp(0.75rem,1.8vw,0.95rem)] text-[var(--sh-cream)]">{src}</p>
-              {operatorVideoRef.trim() && operatorVideoRef.trim() !== src ? (
-                <>
-                  <p className="pt-2 sh-caption !text-[10px]">Cue</p>
-                  <p className="break-all font-mono text-[clamp(0.75rem,1.8vw,0.95rem)] text-[var(--sh-cream-dim)]">{operatorVideoRef.trim()}</p>
-                </>
-              ) : null}
-            </div>
-          ) : null}
+          <p className="sh-display text-[clamp(1.75rem,5vw,3.5rem)]">
+            One moment<span className="sh-accent">.</span>
+          </p>
+          <p className="max-w-lg text-[clamp(0.95rem,2.2vw,1.15rem)] text-[var(--sh-cream-dim)]">
+            {faultKind === "autoplay_blocked" ? "Click this screen once to start the picture." : "The picture will be right back."}
+          </p>
         </div>
       ) : null}
 

@@ -170,18 +170,7 @@ export function JoinMobileExperience({ eventCode }: Props) {
   const [joining, setJoining] = useState(false);
   const [localErr, setLocalErr] = useState<string | null>(null);
   const [dupHint, setDupHint] = useState<string | null>(null);
-  const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
   const [debugEnabled, setDebugEnabled] = useState(() => process.env.NODE_ENV !== "production");
-
-  useEffect(() => {
-    const on = () => setOnline(navigator.onLine);
-    window.addEventListener("online", on);
-    window.addEventListener("offline", on);
-    return () => {
-      window.removeEventListener("online", on);
-      window.removeEventListener("offline", on);
-    };
-  }, []);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("debug") === "1") setDebugEnabled(true);
@@ -229,7 +218,7 @@ export function JoinMobileExperience({ eventCode }: Props) {
     />
   ) : null;
 
-  const disconnected = !online || j.reconnecting || j.transport === "channel_error" || j.transport === "timed_out";
+  const disconnected = j.outOfTouch || j.reconnecting || j.transport === "channel_error" || j.transport === "timed_out";
   const showTransportBanner = j.supabaseConfigured && j.event && disconnected;
 
   const safePad =
@@ -272,8 +261,8 @@ export function JoinMobileExperience({ eventCode }: Props) {
       <Stage>
         <div className={cn("flex flex-1 flex-col items-center justify-center gap-6 text-center", safePad)}>
           <BallotShell className="gap-4 text-center">
-            <p className={headline}>This code is not open</p>
-            <p className={bodyReadout}>{j.loadError ?? "Unknown error."}</p>
+            <p className={headline}>Looking for your show</p>
+            <p className={bodyReadout}>We’ll keep trying. If this stays up, check the code {eventCode.toUpperCase()} with the staff.</p>
           </BallotShell>
           <button type="button" className="sh-btn sh-btn--red min-h-14 px-10" onClick={() => window.location.reload()}>
             Try again
@@ -292,10 +281,10 @@ export function JoinMobileExperience({ eventCode }: Props) {
           aria-live="polite"
           className={cn(
             "kc-showtime-banner shrink-0 text-center text-[clamp(0.95rem,3.5vw,1.1rem)] font-semibold leading-snug",
-            !online ? "kc-showtime-banner--danger" : "kc-showtime-banner--warn",
+            "kc-showtime-banner--warn",
           )}
         >
-          {!online ? "You are offline — reconnect to stay in the vote." : "Connection interrupted — catching up with the room…"}
+          Weak signal. Reconnecting by itself.
         </div>
       ) : null}
 
@@ -327,19 +316,27 @@ export function JoinMobileExperience({ eventCode }: Props) {
           {j.uiPhase === "lobby_closed" ? (
             <BallotShell className="my-auto flex flex-1 flex-col justify-center gap-5 text-center">
               <p className={questionDisplay}>
-                {j.event?.status === "ended" ? "This screening has ended." : "The house is not taking ballots yet."}
+                {j.event?.status === "ended" ? "This screening has ended." : "You’re early. The doors aren’t open yet."}
               </p>
-              <p className={bodyReadout}>Ask the host, then refresh this page.</p>
+              <p className={bodyReadout}>
+                {j.event?.status === "ended" ? "Thank you for sharing the picture." : "Keep this page open. It lets you in by itself."}
+              </p>
             </BallotShell>
           ) : null}
 
           {j.uiPhase === "form" ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-6">
+            <form
+              className="flex min-h-0 flex-1 flex-col gap-6"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!joining && name.trim()) void onJoin();
+              }}
+            >
               <BallotShell className="gap-6 pt-9">
                 <span className="sh-caption absolute left-1/2 top-4 -translate-x-1/2 !text-[0.6rem] !tracking-[0.34em] !text-[var(--sh-gold)]">
                   Admit one
                 </span>
-                <p className={cn(bodyReadout, "text-center")}>Once to enter the room — then your phone stays on this ballot.</p>
+                <p className={cn(bodyReadout, "text-center")}>Tell us your name once, and you’re in for the night.</p>
                 <div className="space-y-2.5">
                   <label htmlFor="jm-name" className={fieldLabel}>
                     Your name <span className="text-[var(--sh-red-hot)]">*</span>
@@ -377,23 +374,22 @@ export function JoinMobileExperience({ eventCode }: Props) {
                 ) : null}
               </BallotShell>
               <button
-                type="button"
+                type="submit"
                 disabled={joining || !name.trim()}
                 className="sh-btn sh-btn--red mt-auto min-h-[min(4.25rem,18vw)] w-full !text-[clamp(0.85rem,3.4vw,1rem)]"
-                onClick={() => void onJoin()}
               >
                 {joining ? "Entering…" : "Enter the room"}
               </button>
-            </div>
+            </form>
           ) : null}
 
           {j.uiPhase === "waiting" || j.uiPhase === "host_locked" ? (
             <BallotShell className="my-auto flex flex-1 flex-col justify-center gap-6 text-center">
-              <p className={questionDisplay}>{j.uiPhase === "host_locked" ? "Waiting for the host" : "Stand by"}</p>
+              <p className={questionDisplay}>{j.uiPhase === "host_locked" ? "Votes are in" : "You’re in"}</p>
               <p className={bodyReadout}>
                 {j.uiPhase === "host_locked"
-                  ? "Voting is closed on your phone. Watch the screen — the host will reveal the audience choice."
-                  : "You are in the room. The host will open the next ballot when it is time."}
+                  ? "Watch the big screen for the result."
+                  : "Enjoy the film. When it asks you to choose, wake your phone and come back to this page."}
               </p>
               <button
                 type="button"
@@ -480,7 +476,7 @@ export function JoinMobileExperience({ eventCode }: Props) {
                 coin={j.event?.winner_source === "coin"}
                 label={j.winnerLabel ?? (j.event?.winner ? `Option ${j.event.winner}` : "—")}
               />
-              <p className={bodyReadout}>Stay on this page — the next ballot will open when the host is ready.</p>
+              <p className={bodyReadout}>Keep this page open for the next choice.</p>
             </BallotShell>
           ) : null}
         </main>

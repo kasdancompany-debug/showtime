@@ -40,7 +40,7 @@ export type EventRealtimePayload =
   /** Phone → room; ingested once per `clientVoteId` on host + projector tabs */
   | { type: "audience_vote"; clientVoteId: string; choice: VoteChoice }
   /** /screen tab heartbeat so /host can warn when no projector surface is listening */
-  | { type: "surface_heartbeat"; surface: "screen"; sentAt: number; reelsReady?: number; reelsTotal?: number; staff?: boolean; sound?: boolean; fullscreen?: boolean }
+  | { type: "surface_heartbeat"; surface: "screen"; sentAt: number; reelsReady?: number; reelsTotal?: number; staff?: boolean; sound?: boolean; fullscreen?: boolean; fault?: string | null }
   /** /host → /screen: play a few notes through the room speakers before the show */
   | { type: "sound_test"; sentAt: number }
   /** Host → screen: align playback clock after drift or reconnect */

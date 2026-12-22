@@ -11,6 +11,8 @@ export type ScreenHealth = {
   staff: boolean;
   sound: boolean;
   fullscreen: boolean;
+  /** Picture trouble on the big screen, in plain words. */
+  fault: string | null;
 };
 
 const STALE_MS = 12_000;
@@ -28,13 +30,15 @@ export function useScreenPresenceFromSync(eventId: string | undefined) {
 
     return subscribeEventSync(client, eventId, (payload) => {
       if (payload.type === "surface_heartbeat" && payload.surface === "screen") {
-        setLastHeartbeatAt(payload.sentAt);
+        // Arrival time, because two computers' clocks can disagree.
+        setLastHeartbeatAt(Date.now());
         setHealth({
           reelsReady: payload.reelsReady ?? 0,
           reelsTotal: payload.reelsTotal ?? 0,
           staff: payload.staff === true,
           sound: payload.sound === true,
           fullscreen: payload.fullscreen === true,
+          fault: payload.fault ?? null,
         });
       }
     });

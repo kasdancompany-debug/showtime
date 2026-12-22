@@ -148,6 +148,27 @@ function ConfirmDialog({
   );
 }
 
+/** Big-screen trouble, at the top of the desk. A lost screen has to stay lost for a few seconds first. */
+function BigScreenAlert({ connected, fault, running }: { connected: boolean; fault: string | null; running: boolean }) {
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (connected || !running) return;
+    const timer = window.setTimeout(() => setGone(true), 8_000);
+    return () => {
+      window.clearTimeout(timer);
+      setGone(false);
+    };
+  }, [connected, running]);
+
+  const message = fault ?? (gone ? "The desk can’t hear the big screen. Look at the projector. If the picture is still moving, leave it alone. If not, reload that page and it carries on from the same spot." : null);
+  if (!message) return null;
+  return (
+    <div className="kc-showtime-banner kc-showtime-banner--action shrink-0 text-sm font-semibold" role="alert">
+      <span className="min-w-0 leading-snug">{message}</span>
+    </div>
+  );
+}
+
 /** Autopilot switch, what happens next, and the live vote clock. */
 function AutopilotPanel({ op }: { op: ReturnType<typeof useOperatorSupabaseRoom> }) {
   const [, tick] = useState(0);
@@ -505,6 +526,12 @@ export function HostRemoteDesk({ boundRoomCode }: { boundRoomCode?: string } = {
           </Button>
         </div>
       ) : null}
+
+      <BigScreenAlert
+        connected={screenOk}
+        fault={diagnostics.screenHealth?.fault ?? null}
+        running={Boolean(op.event) && st !== "setup" && st !== "ready" && st !== "ended"}
+      />
 
       {op.event && (st === "setup" || st === "ready" || st === "ended") ? (
         <ReadyCheck

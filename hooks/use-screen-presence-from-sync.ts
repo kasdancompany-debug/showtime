@@ -13,6 +13,8 @@ export type ScreenHealth = {
   fullscreen: boolean;
   /** Picture trouble on the big screen, in plain words. */
   fault: string | null;
+  /** Pre-show or opening clip on the big screen right now. */
+  nowPlaying: string | null;
 };
 
 const STALE_MS = 12_000;
@@ -39,6 +41,7 @@ export function useScreenPresenceFromSync(eventId: string | undefined) {
           sound: payload.sound === true,
           fullscreen: payload.fullscreen === true,
           fault: payload.fault ?? null,
+          nowPlaying: payload.nowPlaying ?? null,
         });
       }
     });

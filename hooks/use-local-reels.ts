@@ -21,7 +21,10 @@ export function useLocalReels(
   eventId: string | undefined,
   /** Changes when the builder replaces the show's beats, which re-reads the reel list. */
   currentNodeId: string | undefined,
+  /** Pre-show and opening clips, saved after the film's own. */
+  extraUrls: string[] = [],
 ) {
+  const extraKey = extraUrls.join("\n");
   const [urls, setUrls] = useState<string[]>([]);
   /** The whole story, held here so the show can carry on without a connection. */
   const [beats, setBeats] = useState<StoryNodeRow[]>([]);
@@ -40,7 +43,9 @@ export function useLocalReels(
         const next = [
           ...new Set(
             nodes
-              .map((n) => resolveStoryVideoUrl(n.video_url, window.location.origin))
+              .map((n) => n.video_url)
+              .concat(extraKey ? extraKey.split("\n") : [])
+              .map((url) => resolveStoryVideoUrl(url, window.location.origin))
               .filter((u): u is string => Boolean(u)),
           ),
         ];
@@ -57,7 +62,7 @@ export function useLocalReels(
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [client, eventId, currentNodeId]);
+  }, [client, eventId, currentNodeId, extraKey]);
 
   return { beats, ready: urls.filter((u) => localReelUrl(u)).length, total: urls.length };
 }

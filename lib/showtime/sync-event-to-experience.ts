@@ -12,6 +12,8 @@ import {
   getExperienceForEvent,
   type ExperienceRow,
 } from "@/lib/supabase/experiences";
+import { parsePreshow } from "@/lib/showtime/preshow";
+import { savePreshow } from "@/lib/showtime/preshow-steps";
 import { updateEvent, type EventRow } from "@/lib/supabase/event-room";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -41,6 +43,7 @@ export async function syncEventBuilderToExperience(
     });
     await updateEvent(client, event.id, { experience_id: experience.id });
     await linkExperienceRehearsalEvent(client, experience.id, event.id);
+    if (event.preshow) await savePreshow(client, { experienceId: experience.id }, parsePreshow(event.preshow));
   }
 
   const updated = await saveExperienceBuilderSnapshot(client, experience.id, nodes, videoLibrary, {

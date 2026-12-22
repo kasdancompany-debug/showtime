@@ -16,12 +16,14 @@ import {
   StageBackdrop,
 } from "@/components/brand";
 import { ScreenCornerControls } from "@/components/screen/screen-fullscreen-button";
+import { ScreenPreshow } from "@/components/screen/screen-preshow";
 import { ScreenHostedVideo } from "@/components/screen/screen-hosted-video";
 import { useHostSupabaseRoomSync } from "@/hooks/use-host-supabase-room-sync";
 import { useJoinBaseUrl } from "@/hooks/use-join-base-url";
 import { useLocalPreviewVoteMirror } from "@/hooks/use-local-preview-vote-mirror";
 import { useProjectorFullscreenLock } from "@/hooks/use-projector-fullscreen-lock";
 import { useScreenSupabaseDisplay } from "@/hooks/use-screen-supabase-display";
+import { useProjectorPreshow } from "@/hooks/use-projector-preshow";
 import { useProjectorShow } from "@/hooks/use-projector-show";
 import { useProjectorSoundTest } from "@/hooks/use-projector-sound-test";
 import { useProjectorSoundUnlock } from "@/hooks/use-projector-sound-unlock";
@@ -760,18 +762,22 @@ export function ScreenDisplay() {
   useHostSupabaseRoomSync();
   const storeEventId = useMockEventStore((s) => s.eventId);
   const remote = useScreenSupabaseDisplay();
+  const [showOffline, setShowOffline] = useState(false);
+  const { preshow, stage: preshowStage, clipUrls, crowd } = useProjectorPreshow(remote, showOffline);
   const { beats, ...reels } = useLocalReels(
     remote.supabase,
     remote.event?.id,
     remote.event?.current_node_id ?? undefined,
+    clipUrls,
   );
   // The room as the audience should see it: live, or this projector's own copy while offline.
-  const { screen, offline, showOfHands, onClipEnded } = useProjectorShow(remote, beats);
+  const { screen, offline, showOfHands, onClipEnded, startFilm } = useProjectorShow(remote, beats);
+  if (showOffline !== offline) setShowOffline(offline);
   const [staff, setStaff] = useState(false);
   useScreenSurfaceHeartbeat(remote.event?.id ?? storeEventId, reels, staff);
   useProjectorSoundTest(
     remote.event?.id,
-    remote.event?.status === "setup" || remote.event?.status === "ready",
+    remote.event?.status === "setup" || (remote.event?.status === "ready" && preshowStage === "off"),
   );
   useWakeLock();
   useProjectorSoundUnlock();
@@ -1102,6 +1108,7 @@ export function ScreenDisplay() {
   }
 
   const ev = screen.event;
+  const preshowOn = !localPreview && preshowStage !== "off";
   // Walk-in and "ready" share the lobby slate, so moving between them shouldn't blink.
   const slateKey = localPreview
     ? "preview"
@@ -1133,7 +1140,7 @@ export function ScreenDisplay() {
       {/* Full-viewport stage (curtains, spotlight, rays) — reaches every screen edge, including fullscreen.
           Dropped during pure playback so the picture runs edge to edge with nothing in front of it. */}
       <AnimatePresence>
-        {!hideMainForPurePlayback ? (
+        {!hideMainForPurePlayback && !preshowOn ? (
           <motion.div key="stage" className="absolute inset-0" {...SLATE_FADE}>
             <StageBackdrop />
           </motion.div>
@@ -1161,9 +1168,28 @@ export function ScreenDisplay() {
         </div>
       ) : null}
 
+      <AnimatePresence>
+        {preshowOn && ev ? (
+          <motion.div key={`preshow:${ev.preshow_run_id}`} className="absolute inset-0 z-30" {...SLATE_FADE}>
+            <ScreenPreshow
+              preshow={preshow}
+              stage={preshowStage}
+              runId={ev.preshow_run_id ?? ev.id}
+              held={ev.preshow_held}
+              skips={ev.preshow_skips}
+              title={ev.title}
+              code={code ?? ev.code}
+              joinUrl={joinUrlFor(code)}
+              crowd={crowd}
+              onOpeningEnded={() => void startFilm()}
+            />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
       {/* One slate fades out before the next fades in. Live tallies update in place, without a fade. */}
       <AnimatePresence mode="wait">
-        {!hideMainForPurePlayback ? (
+        {!hideMainForPurePlayback && !preshowOn ? (
           <motion.main
             key={slateKey}
             className="relative z-20 flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-hidden px-2 pt-[clamp(0.75rem,2vh,1.25rem)] [padding-bottom:max(4.25rem,env(safe-area-inset-bottom))]"

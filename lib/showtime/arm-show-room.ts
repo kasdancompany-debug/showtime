@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { preshowReset } from "@/lib/showtime/preshow";
 import { hasStoryVideoUrl } from "@/lib/showtime/video-url";
 import type { Database } from "@/lib/supabase/database.types";
 import {
@@ -37,6 +38,7 @@ export async function armShowRoomAtOpening(
     throw new Error("This show has no beats yet. Add at least one beat in the show builder.");
   }
 
+  const before = await getEventById(client, eventId);
   await deleteVotesForEvent(client, eventId);
   await deleteAudienceMembersForEvent(client, eventId);
 
@@ -49,6 +51,7 @@ export async function armShowRoomAtOpening(
     vote_ends_at: null,
     screen_show_closed_tally: false,
     screen_show_live_vote_counts: true,
+    ...preshowReset(before ?? {}),
     ...withPlaybackCommand("load", { playback_position_seconds: 0 }),
   });
 

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 
 import { StudioBadge } from "@/components/kasdan";
+import { PreshowEditor } from "@/components/admin/preshow-editor";
 import { ReelTranscodeUploadZone } from "@/components/admin/reel-transcode-upload-zone";
 import { ScreenPosterUploadZone } from "@/components/admin/screen-poster-upload-zone";
 import { ShowBuilderExperiencePanel } from "@/components/admin/show-builder-experience-panel";
@@ -1588,13 +1589,27 @@ export function ShowBuilder({ experienceId }: { experienceId?: string } = {}) {
         <aside className="flex min-h-[200px] flex-col border-b bg-muted/20 lg:col-span-3 lg:min-h-0 lg:border-b-0">
           <div className="border-b border-border/80 bg-card/50 px-4 py-3">
             <h2 className="font-heading text-sm font-semibold tracking-tight">Show timeline</h2>
-            <p className="text-muted-foreground text-xs">Order = play order from the top. First beat opens the show.</p>
+            <p className="text-muted-foreground text-xs">The whole night, top to bottom: pre-show, opening, then the film.</p>
             <InlineHint className="mt-1.5">
               Beat is one step in the night — a title, a reel, and sometimes a vote before the story moves on.
             </InlineHint>
           </div>
           <ScrollArea className="min-h-0 flex-1">
             <div className="space-y-2 p-3">
+              {canEdit ? (
+                <PreshowEditor
+                  key={experienceId ?? event?.id}
+                  experienceId={experienceId ?? event?.experience_id ?? null}
+                  eventId={event?.id ?? null}
+                  library={videoLibrary}
+                />
+              ) : null}
+              <div className="flex items-center gap-2 px-3 pt-2">
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--sh-red)] text-[11px] font-bold text-[var(--sh-on-red)]">
+                  3
+                </span>
+                <p className="text-sm font-semibold">Film</p>
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 <Button type="button" size="sm" variant="secondary" onClick={addNode} disabled={!canEdit || busy}>
                   <Plus className="mr-1 size-3.5" />

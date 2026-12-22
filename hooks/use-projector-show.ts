@@ -5,12 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { useScreenSupabaseDisplay } from "@/hooks/use-screen-supabase-display";
 import { autopilotStep } from "@/lib/showtime/autopilot";
 import { offlineClipEnded, offlinePick, offlineTick, type OfflineShow } from "@/lib/showtime/offline-show";
+import { preshowOff } from "@/lib/showtime/preshow";
+import { startFilmPatch } from "@/lib/showtime/preshow-steps";
 import { serverNow } from "@/lib/showtime/server-clock";
 import { runAutopilotStep } from "@/lib/showtime/show-steps";
 import { ensureStaffSession } from "@/lib/staff/ensure-staff-session";
 import { isRoomReachable, withTimeout } from "@/lib/supabase/connectivity";
 import type { VoteAb } from "@/lib/supabase/database.types";
-import { updateEventFrom, type EventRow, type StoryNodeRow } from "@/lib/supabase/event-room";
+import { getEventById, updateEventFrom, type EventRow, type StoryNodeRow } from "@/lib/supabase/event-room";
 import { withPlaybackCommand } from "@/lib/supabase/playback-command";
 
 type Screen = ReturnType<typeof useScreenSupabaseDisplay>;
@@ -110,6 +112,48 @@ export function useProjectorShow(remote: Screen, beats: StoryNodeRow[]) {
       }
     }
   }, [supabase, remote.currentNode, refreshEvent, isOffline, goOffline]);
+
+  /**
+   * The opening has finished, so the first scene starts here at once and the room is told after.
+   * If the internet has dropped, the show carries on from the saved clips.
+   */
+  const startFilm = useCallback(async () => {
+    const ev = live.current.event;
+    const node = live.current.beats.find((b) => b.id === ev?.current_node_id) ?? remote.currentNode;
+    if (!supabase || !ev || !node || ev.status !== "ready" || live.current.offline) return;
+    const patch = startFilmPatch(ev);
+    const row: EventRow = { ...ev, ...patch };
+    live.current.event = row;
+    adopt(row, node);
+    const stillHere = () =>
+      !live.current.offline &&
+      live.current.event?.status === "playing" &&
+      live.current.event.playback_command_id === row.playback_command_id;
+    for (let attempt = 0; stillHere(); attempt++) {
+      if (attempt > 0) await wait(2_000);
+      if (!stillHere()) return;
+      try {
+        if (attempt > 0) await withTimeout(ensureStaffSession(supabase), REQUEST_MS);
+        const { data, error } = await withTimeout(
+          supabase.from("events").update(patch).eq("id", ev.id).eq("status", "ready").select("id"),
+          REQUEST_MS,
+        );
+        if (error) throw error;
+        if (data?.length) return;
+        // Nothing changed: either an earlier try got through, or the desk has moved the room.
+        const now = await withTimeout(getEventById(supabase, ev.id), REQUEST_MS);
+        if (now?.status !== "ready") {
+          await refreshEvent();
+          return;
+        }
+      } catch {
+        if ((await isOffline()) && stillHere()) {
+          goOffline((s) => s);
+          return;
+        }
+      }
+    }
+  }, [supabase, remote.currentNode, adopt, refreshEvent, isOffline, goOffline]);
 
   /* Backup for a desk that has gone quiet, and the way offline from any slide. */
   const status = event?.status;
@@ -233,6 +277,7 @@ export function useProjectorShow(remote: Screen, beats: StoryNodeRow[]) {
                 playback_command: show.status === "ended" ? "load" : "play",
                 playback_command_id: show.commandId,
                 playback_position_seconds: 0,
+                ...preshowOff(ev),
               })
               .eq("id", ev.id)
               .select("*")
@@ -288,5 +333,6 @@ export function useProjectorShow(remote: Screen, beats: StoryNodeRow[]) {
     /** Offline with no usable count: the room votes by hand. */
     showOfHands: offline !== null && offline.counted === null,
     onClipEnded,
+    startFilm,
   };
 }

@@ -32,6 +32,13 @@ Useful scripts:
 5. In **`/admin/story`**, validate the branch map: opening beat, non-ending beats have questions and both options, next keys resolve.
 6. Scan the QR with one real phone; complete a test vote before doors.
 
+**Lobby to film (shows with a pre-show)**
+
+1. Click the projector page once, then go fullscreen. The lobby shows the big QR code.
+2. The pre-show starts at its set time, or with **Start pre-show now**. It loops its filler clip until you engage.
+3. Hold **Hold to engage the film** for one second. The countdown, opening clips and first scene follow by themselves.
+4. If the desk loses its connection, hold **E** for one second on the projector's keyboard.
+
 **During the show**
 
 - Follow operator cues on `/host` (clip filenames match your media bundle).

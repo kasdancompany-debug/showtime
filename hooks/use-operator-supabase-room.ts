@@ -25,17 +25,13 @@ import {
   type StoryNodeRow,
 } from "@/lib/supabase/event-room";
 import { autopilotStep } from "@/lib/showtime/autopilot";
-import { serverNow, syncServerClock } from "@/lib/showtime/server-clock";
-import { extendDeadline, normalizeVoteSeconds, voteDeadline } from "@/lib/showtime/vote-timer";
+import { serverNow } from "@/lib/showtime/server-clock";
+import { openVote, playWinningClip, revealWinner } from "@/lib/showtime/show-steps";
+import { extendDeadline } from "@/lib/showtime/vote-timer";
 import { withPlaybackCommand } from "@/lib/supabase/playback-command";
 import { hasStoryVideoUrl, resolveStoryVideoUrl } from "@/lib/showtime/video-url";
 
 import { readStoredOperatorCode, writeStoredOperatorCode } from "@/lib/showtime/operator-session";
-
-/** A tie or an empty ballot: a person has to pick, so autopilot waits instead of retrying. */
-class NeedsOperatorError extends Error {}
-
-const AUTOPILOT_KEY = "showtime:autopilot";
 
 function pageOrigin(): string {
   return typeof window !== "undefined" ? window.location.origin : "";
@@ -123,11 +119,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
   const [bootError, setBootError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [autopilot, setAutopilotState] = useState(
-    () => typeof window === "undefined" || window.sessionStorage.getItem(AUTOPILOT_KEY) !== "off",
-  );
   const [autopilotNext, setAutopilotNext] = useState<{ label: string; at: number } | null>(null);
-  const [needsOperatorAt, setNeedsOperatorAt] = useState<string | null>(null);
 
   const loadGenerationRef = useRef(0);
 
@@ -157,7 +149,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
 
   const refreshTallies = useCallback(async () => {
     const ev = eventRef.current;
-    if (!supabase || !ev?.id || !ev.current_node_id || ev.status !== "voting_open") {
+    if (!supabase || !ev?.id || !ev.current_node_id || !["voting_open", "voting_closed"].includes(ev.status)) {
       setTallies({ a: 0, b: 0 });
       return;
     }
@@ -218,7 +210,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
       const count = await fetchAudienceMemberCount(supabase, ev.id);
       if (generation !== loadGenerationRef.current) return;
       setAudienceCount(count);
-      if (ev.current_node_id && ev.status === "voting_open") {
+      if (ev.current_node_id && ["voting_open", "voting_closed"].includes(ev.status)) {
         const t = await fetchVoteTalliesForNode(supabase, ev.id, ev.current_node_id);
         if (generation !== loadGenerationRef.current) return;
         setTallies(t);
@@ -314,12 +306,16 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
       status: "setup",
       current_node_id: first.id,
       winner: null,
+      winner_source: null,
+      autopilot: true,
       vote_ends_at: null,
       screen_show_closed_tally: false,
       screen_show_live_vote_counts: true,
       ...withPlaybackCommand("load", { playback_position_seconds: 0 }),
     });
   }, [supabase, event, nodes]);
+
+  const tied = !event?.winner && tallies.a === tallies.b;
 
   const primary = useMemo(() => {
     if (!event) return { label: "Load show" as const, disabled: true, reason: "Enter the event code in the drawer and tap Load show.", run: null as (() => Promise<void>) | null };
@@ -391,11 +387,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
           ? "Add the question, both choices, and next beats in Show builder for this beat."
           : null,
         run: async () => {
-          await syncServerClock(supabase!);
-          await updateEventFrom(supabase!, event, {
-            status: "voting_open",
-            vote_ends_at: voteDeadline(serverNow(), normalizeVoteSeconds(currentNode?.vote_duration_seconds)),
-          });
+          await openVote(supabase!, event, currentNode);
         },
       };
     }
@@ -411,28 +403,11 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
     }
     if (st === "voting_closed") {
       return {
-        label: "Reveal vote winner" as const,
+        label: tied ? "Flip the coin" : "Reveal vote winner",
         disabled: false,
         reason: null as string | null,
         run: async () => {
-          if (!event.current_node_id) return;
-          if (event.winner) {
-            await updateEventFrom(supabase!, event, { status: "winner_revealed" });
-            return;
-          }
-          const { a, b } = await fetchVoteTalliesForNode(supabase!, event.id, event.current_node_id);
-          if (a === 0 && b === 0) {
-            throw new NeedsOperatorError(
-              "No votes yet. Tap Force A or Force B under Winner (or in Audience vote below), then reveal again.",
-            );
-          }
-          if (a === b) {
-            throw new NeedsOperatorError(
-              "The vote is tied. Tap Force A or Force B under Winner (or in Audience vote below), then reveal again.",
-            );
-          }
-          const w: VoteAb = a > b ? "A" : "B";
-          await updateEventFrom(supabase!, event, { status: "winner_revealed", winner: w });
+          await revealWinner(supabase!, event);
         },
       };
     }
@@ -455,35 +430,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
         disabled: !ok || !canFollowBranch,
         reason: !ok ? "Reveal a winner before advancing." : !canFollowBranch ? "Link the winner to a next beat in Show builder." : null,
         run: async () => {
-          if (!event.winner || !event.current_node_id) return;
-          const voteNode = nodesById.get(event.current_node_id);
-          if (!voteNode) throw new Error("Vote beat is missing from the story.");
-          const nk =
-            event.winner === "A" ? voteNode.option_a_next_node_key : voteNode.option_b_next_node_key;
-          const next = nk?.trim() ? nodesByKey.get(nk.trim()) : null;
-          if (!next) throw new Error("The winning choice does not point to a next beat.");
-          const playable = hasStoryVideoUrl(next.video_url);
-          const base: Pick<
-            Database["public"]["Tables"]["events"]["Update"],
-            "current_node_id" | "winner" | "vote_ends_at"
-          > = {
-            current_node_id: next.id,
-            winner: null,
-            vote_ends_at: null,
-          };
-          if (playable) {
-            await updateEventFrom(supabase!, event, {
-              ...base,
-              status: "playing",
-              ...withPlaybackCommand("play", { playback_position_seconds: 0 }),
-            });
-          } else {
-            await updateEventFrom(supabase!, event, {
-              ...base,
-              status: "ready",
-              ...withPlaybackCommand("load", { playback_position_seconds: 0 }),
-            });
-          }
+          await playWinningClip(supabase!, event, nodes);
         },
       };
     }
@@ -496,7 +443,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
       };
     }
     return { label: "Continue" as const, disabled: true, reason: "Unknown status.", run: null };
-  }, [event, currentNode, nodesById, nodesByKey, supabase, performFullReset]);
+  }, [event, currentNode, nodes, nodesById, nodesByKey, supabase, performFullReset, tied]);
 
   const nextInstruction = useMemo(() => {
     if (!event) return "Load an event to see the next step.";
@@ -505,8 +452,8 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
 
   const showForce = Boolean(event && (event.status === "voting_open" || event.status === "voting_closed"));
 
-  const runPrimary = useCallback(async (): Promise<"ok" | "needs_operator" | "failed"> => {
-    if (!supabase || !primary.run) return "failed";
+  const runPrimary = useCallback(async (): Promise<void> => {
+    if (!supabase || !primary.run) return;
     setBusy(true);
     setActionError(null);
     try {
@@ -514,24 +461,29 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
       if (!anon.ok) throw new Error(anon.message);
       await primary.run();
       await loadEvent();
-      return "ok";
     } catch (e) {
       setActionError(e instanceof Error ? e.message : friendlySupabaseError(e));
-      return e instanceof NeedsOperatorError ? "needs_operator" : "failed";
     } finally {
       setBusy(false);
     }
   }, [supabase, primary, loadEvent]);
 
-  const setAutopilot = useCallback((on: boolean) => {
-    setAutopilotState(on);
-    setNeedsOperatorAt(null);
-    try {
-      window.sessionStorage.setItem(AUTOPILOT_KEY, on ? "on" : "off");
-    } catch {
-      /* ignore */
-    }
-  }, []);
+  /** Saved with the room, so the projector knows whether it may step in. */
+  const setAutopilot = useCallback(
+    async (on: boolean) => {
+      if (!supabase || !eventRef.current) return;
+      const id = eventRef.current.id;
+      setEvent((prev) => (prev?.id === id ? { ...prev, autopilot: on } : prev));
+      try {
+        await updateEvent(supabase, id, { autopilot: on });
+      } catch (e) {
+        setEvent((prev) => (prev?.id === id ? { ...prev, autopilot: !on } : prev));
+        setActionError(friendlySupabaseError(e));
+      }
+    },
+    [supabase],
+  );
+  const autopilot = event?.autopilot ?? true;
 
   const runPrimaryRef = useRef(runPrimary);
   useEffect(() => {
@@ -539,10 +491,15 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
   }, [runPrimary]);
 
   const stage = event ? `${event.id}:${event.current_node_id ?? ""}:${event.status}:${event.winner ?? ""}` : "";
-  const waitingForOperator = autopilot && Boolean(stage) && needsOperatorAt === stage;
   const step =
-    autopilot && event && !busy && !loading && !waitingForOperator
-      ? autopilotStep({ status: event.status, winner: event.winner, blocked: primary.disabled })
+    autopilot && event && !busy && !loading
+      ? autopilotStep({
+          status: event.status,
+          winner: event.winner,
+          winnerSource: event.winner_source,
+          tied,
+          blocked: primary.disabled,
+        })
       : null;
   const stepDelay = step?.delayMs ?? null;
   const stepLabel = step?.label ?? null;
@@ -554,9 +511,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
     }
     setAutopilotNext({ label: stepLabel, at: Date.now() + stepDelay });
     const timer = window.setTimeout(() => {
-      void runPrimaryRef.current().then((result) => {
-        if (result === "needs_operator") setNeedsOperatorAt(stage);
-      });
+      void runPrimaryRef.current();
     }, stepDelay);
     return () => window.clearTimeout(timer);
   }, [stage, stepDelay, stepLabel]);
@@ -775,7 +730,7 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
     }
     if (event.status === "voting_closed") {
       if (event.winner) return `Locked: Option ${event.winner} (operator)`;
-      if (tallies.a === tallies.b) return tallies.a === 0 ? "No votes" : "Tied: use Override A or B";
+      if (tallies.a === tallies.b) return tallies.a === 0 ? "No votes: the coin decides" : "Tied: the coin decides";
       return tallies.a > tallies.b ? "Would win: A" : "Would win: B";
     }
     return "";
@@ -812,7 +767,6 @@ export function useOperatorSupabaseRoom(options?: { boundRoomCode?: string }) {
     autopilot,
     setAutopilot,
     autopilotNext,
-    waitingForOperator,
     adjustVoteClock,
     forceWinner,
     showForce,

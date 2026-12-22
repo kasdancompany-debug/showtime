@@ -32,6 +32,8 @@ export type ShowtimeEventStatus =
 
 export type VoteAb = "A" | "B";
 
+export type WinnerSource = "vote" | "coin" | "operator";
+
 export type PlaybackCmd = "play" | "pause" | "restart" | "load";
 
 export type ExperienceStatus = "draft" | "ready" | "archived";
@@ -61,6 +63,10 @@ export interface Database {
           current_node_id: string | null;
 
           winner: VoteAb | null;
+
+          winner_source: WinnerSource | null;
+
+          autopilot: boolean;
 
           vote_ends_at: string | null;
 
@@ -100,6 +106,10 @@ export interface Database {
 
           winner?: VoteAb | null;
 
+          winner_source?: WinnerSource | null;
+
+          autopilot?: boolean;
+
           vote_ends_at?: string | null;
 
           screen_show_closed_tally?: boolean;
@@ -137,6 +147,10 @@ export interface Database {
           current_node_id?: string | null;
 
           winner?: VoteAb | null;
+
+          winner_source?: WinnerSource | null;
+
+          autopilot?: boolean;
 
           vote_ends_at?: string | null;
 
@@ -580,6 +594,14 @@ export interface Database {
         Args: { p_event_id: string };
 
         Returns: number;
+
+      };
+
+      reveal_vote_winner: {
+
+        Args: { p_event_id: string };
+
+        Returns: string;
 
       };
 

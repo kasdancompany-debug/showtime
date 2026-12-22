@@ -2,6 +2,17 @@ import { isProjectorArmed, markProjectorArmed } from "@/lib/showtime/projector-a
 
 export const PROJECTOR_VIDEO_SELECTOR = "[data-projector-video]";
 
+let soundBlocked = false;
+
+/** Chrome mutes a page that reloaded until someone clicks it. */
+export function setProjectorSoundBlocked(blocked: boolean): void {
+  soundBlocked = blocked;
+}
+
+export function isProjectorSoundOn(): boolean {
+  return isProjectorArmed() && !soundBlocked;
+}
+
 export function applyProjectorElementAudio(el: HTMLVideoElement, wantSound: boolean): void {
   el.muted = !wantSound;
   el.volume = 1;

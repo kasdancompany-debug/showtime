@@ -59,7 +59,7 @@ export async function transcodeVideoToMp4(
   if (file.size > MAX_TRANSCODE_INPUT_BYTES) {
     const mb = Math.round(file.size / (1024 * 1024));
     throw new Error(
-      `This file is ${mb}MB — too large to transcode reliably in a browser tab. Trim it or compress it first (a phone screen-recording tool or "Export → Smaller file" in your camera app both work), then try again.`,
+      `This file is ${mb} MB, which is too big to convert here. Export it from your editor as an H.264 MP4 at 1080p, about 10 Mbps, and it will upload as is.`,
     );
   }
 
@@ -128,6 +128,6 @@ function guessExt(mime: string): string {
   return ".mp4";
 }
 
-function safeStem(stem: string): string {
+export function safeStem(stem: string): string {
   return stem.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "reel";
 }

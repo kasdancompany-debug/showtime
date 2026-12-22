@@ -6,6 +6,7 @@ import Link from "next/link";
 import { LiveDot, RedRule, ShowtimeSymbol, ShowtimeWordmark, StageBackdrop, type LiveDotStatus } from "@/components/brand";
 import { JoinDebugFooter } from "@/components/join/join-debug-footer";
 import { useJoinMobileVote } from "@/hooks/use-join-mobile-vote";
+import { COIN_FLIP_MS } from "@/lib/showtime/autopilot";
 import { serverNow } from "@/lib/showtime/server-clock";
 import type { JoinMobileTransport } from "@/hooks/use-join-mobile-vote";
 import type { VoteChoice } from "@/types";
@@ -99,6 +100,24 @@ function VoteClock({ endsAt }: { endsAt: string | null | undefined }) {
         {left > 0 ? `Closes in ${left}s` : "Closing…"}
       </p>
     </div>
+  );
+}
+
+/** The result. After a tie it waits for the coin to land, so phones don't spoil the big screen. */
+function WinnerReadout({ coin, label }: { coin: boolean; label: string }) {
+  const [landed, setLanded] = useState(!coin);
+  useEffect(() => {
+    if (landed) return;
+    const t = window.setTimeout(() => setLanded(true), COIN_FLIP_MS + 600);
+    return () => window.clearTimeout(t);
+  }, [landed]);
+  return (
+    <>
+      <p className="sh-eyebrow !text-[0.75rem] !text-[var(--sh-red-hot)]">
+        {coin ? (landed ? "The coin has chosen" : "Too close to call") : "The house has chosen"}
+      </p>
+      <p className={questionDisplay}>{landed ? label : "Watch the coin"}</p>
+    </>
   );
 }
 
@@ -456,8 +475,11 @@ export function JoinMobileExperience({ eventCode }: Props) {
 
           {j.uiPhase === "results" ? (
             <BallotShell className="my-auto flex flex-1 flex-col justify-center gap-6 text-center">
-              <p className="sh-eyebrow !text-[0.75rem] !text-[var(--sh-red-hot)]">The house has chosen</p>
-              <p className={questionDisplay}>{j.winnerLabel ?? (j.event?.winner ? `Option ${j.event.winner}` : "—")}</p>
+              <WinnerReadout
+                key={j.event?.current_node_id ?? "result"}
+                coin={j.event?.winner_source === "coin"}
+                label={j.winnerLabel ?? (j.event?.winner ? `Option ${j.event.winner}` : "—")}
+              />
               <p className={bodyReadout}>Stay on this page — the next ballot will open when the host is ready.</p>
             </BallotShell>
           ) : null}

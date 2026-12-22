@@ -4,9 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { broadcastEventSync } from "@/lib/realtime/event-sync";
 import type { PlaybackCmd } from "@/lib/supabase/database.types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { readClipPosition, saveClipPosition } from "@/lib/showtime/clip-position";
 import { isProjectorArmed } from "@/lib/showtime/projector-arm";
+import { reassertProjectorFullscreenIfWanted } from "@/lib/showtime/projector-fullscreen";
 import {
   applyProjectorElementAudio,
+  setProjectorSoundBlocked,
   shouldPreferProjectorSound,
 } from "@/lib/showtime/projector-playback";
 import { cn } from "@/lib/utils";
@@ -195,6 +198,15 @@ export function ScreenHostedVideo({
   const [faultCopy, setFaultCopy] = useState<{ headline: string; hint: string } | null>(null);
   const [reelRevealed, setReelRevealed] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
+  const [needsClick, setNeedsClick] = useState(false);
+  const needsClickRef = useRef(false);
+  /** Commands started since this page loaded. Anything else playing was under way before a reload. */
+  const startedHere = useRef(new Set<string>());
+  const blockSound = useCallback((blocked: boolean) => {
+    needsClickRef.current = blocked;
+    setNeedsClick(blocked);
+    setProjectorSoundBlocked(blocked);
+  }, []);
   const lastAppliedCommandId = useRef<string | null>(null);
   const loadTimerRef = useRef<number | undefined>(undefined);
 
@@ -232,9 +244,30 @@ export function ScreenHostedVideo({
     clearFault();
   }, [src, mediaInstanceId, clearFault]);
 
+  useEffect(() => {
+    if (!needsClick) return;
+    const unlock = () => {
+      const el = ref.current;
+      blockSound(false);
+      if (el) {
+        const wasPlaying = !el.paused;
+        applyProjectorElementAudio(el, true);
+        if (wasPlaying) void el.play().catch(() => undefined);
+      }
+      reassertProjectorFullscreenIfWanted();
+    };
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, [needsClick, blockSound]);
+
   /** Both fades follow the clip's own position, so pausing, restarting and seeking stay correct. */
   useEffect(() => {
     let frame = 0;
+    let savedAt = 0;
     const follow = () => {
       const el = ref.current;
       if (el && !el.paused && Number.isFinite(el.duration) && el.duration > 0) {
@@ -243,6 +276,10 @@ export function ScreenHostedVideo({
         const level = Math.min(1, el.currentTime / (FADE_IN_MS / 1000), left / outSeconds);
         el.volume = Math.max(0, level);
         setFadingOut(left <= outSeconds);
+        if (Date.now() - savedAt > 1_000 && lastAppliedCommandId.current) {
+          savedAt = Date.now();
+          saveClipPosition(lastAppliedCommandId.current, el.dataset.beat ?? "", el.currentTime);
+        }
       }
       frame = window.requestAnimationFrame(follow);
     };
@@ -283,7 +320,7 @@ export function ScreenHostedVideo({
     };
     const onPlaying = () => {
       disarmLoadTimeout();
-      if (isProjectorArmed() && el.muted) {
+      if (isProjectorArmed() && el.muted && !needsClickRef.current) {
         applyProjectorElementAudio(el, true);
       }
     };
@@ -349,6 +386,11 @@ export function ScreenHostedVideo({
         case "pause": {
           if (!["playing", "paused"].includes(roomStatus)) return false;
           el.pause();
+          if (startedHere.current.size === 0) {
+            const at = readClipPosition({ beatId: mediaInstanceId });
+            if (at !== null) el.currentTime = at;
+            startedHere.current.add(playbackCommandId);
+          }
           return true;
         }
         case "play":
@@ -361,8 +403,14 @@ export function ScreenHostedVideo({
               /* still attempt play — may be a slow edge network */
             }
           }
+          const resumeAt =
+            startedHere.current.size === 0 && playbackCommand === "play"
+              ? readClipPosition({ commandId: playbackCommandId, beatId: mediaInstanceId })
+              : null;
           if (playbackCommand === "restart") el.currentTime = 0;
+          else if (resumeAt !== null) el.currentTime = resumeAt;
           else if (startPositionSeconds > 0) el.currentTime = startPositionSeconds;
+          startedHere.current.add(playbackCommandId);
 
           const preferSound = shouldPreferProjectorSound();
           const result = await attemptProjectorPlayback(el, preferSound);
@@ -375,8 +423,10 @@ export function ScreenHostedVideo({
           }
           if (result === "muted") {
             applyProjectorElementAudio(el, false);
-            if (preferSound && !el.paused) {
-              applyProjectorElementAudio(el, true);
+            if (preferSound) {
+              // Turning sound on without a click would make Chrome stop the picture.
+              blockSound(true);
+              reportFault("The big screen has no sound. Click it once.");
             }
             clearFault();
             setReelRevealed(true);
@@ -461,6 +511,7 @@ export function ScreenHostedVideo({
       <video
         ref={ref}
         data-projector-video
+        data-beat={mediaInstanceId}
         className={cn(
           "absolute inset-0 h-full w-full bg-black transition-opacity ease-in-out",
           objectFit === "cover" ? "object-cover" : "object-contain",
@@ -497,6 +548,11 @@ export function ScreenHostedVideo({
         }}
       />
 
+      {needsClick ? (
+        <p className="absolute bottom-4 left-4 z-40 rounded bg-black/70 px-3 py-2 text-sm text-white/80">
+          Click once for sound
+        </p>
+      ) : null}
       {showFaultOverlay ? (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-[var(--sh-black)] px-6 text-center">
           <p className="sh-eyebrow !text-[var(--sh-red-hot)]">Projection check</p>

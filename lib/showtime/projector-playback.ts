@@ -37,6 +37,12 @@ export function unmuteProjectorVideoIfPresent(): void {
   if (!el.paused) void el.play().catch(() => {});
 }
 
+export function unlockProjectorSound(): void {
+  if (isProjectorArmed() && !soundBlocked) return;
+  markProjectorArmed();
+  unmuteProjectorVideoIfPresent();
+}
+
 export function onProjectorFullscreenEntered(): void {
   markProjectorArmed();
   unmuteProjectorVideoIfPresent();

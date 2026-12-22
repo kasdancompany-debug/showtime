@@ -20,6 +20,9 @@ export function LeaderCountdown({ seconds, total, className, label }: Props) {
   const span = Math.max(1, total ?? Math.max(safe, 10));
   const fraction = Math.min(1, safe / span);
   const urgent = safe > 0 && safe <= 3;
+  // Digits in the condensed display face are all 0.73em tall, so this baseline centres any number.
+  const fontSize = safe >= 100 ? 58 : safe >= 10 ? 84 : 112;
+  const baseline = 120 + (fontSize * 0.73) / 2;
   const r = 106;
   const c = 2 * Math.PI * r;
 
@@ -54,12 +57,16 @@ export function LeaderCountdown({ seconds, total, className, label }: Props) {
         <circle cx="120" cy="120" r="56" fill={urgent ? "#1d0b0b" : "#0f0e0d"} fillOpacity="0.92" />
         <text
           x="120"
-          y="124"
+          y={baseline}
           textAnchor="middle"
-          dominantBaseline="central"
           fill={urgent ? "#ef5b54" : "#f7f1e6"}
-          fontSize={safe >= 100 ? 58 : safe >= 10 ? 76 : 104}
-          style={{ fontFamily: "var(--font-heading)", fontWeight: 900, fontVariantNumeric: "tabular-nums" }}
+          fontSize={fontSize}
+          style={{
+            fontFamily: "var(--font-condensed), var(--font-heading)",
+            fontWeight: 900,
+            fontVariantNumeric: "lining-nums tabular-nums",
+            letterSpacing: 0,
+          }}
         >
           {safe}
         </text>

@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -730,6 +731,13 @@ function useCountdownTotal(seconds: number | null, key: string) {
   return state.total;
 }
 
+const SLATE_FADE = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: { opacity: 0 },
+  transition: { duration: 0.45, ease: "easeInOut" },
+} as const;
+
 /**
  * `/screen` — projector-facing title cards and vote theatre (not a dashboard).
  */
@@ -1067,6 +1075,10 @@ export function ScreenDisplay() {
   }
 
   const ev = screen.event;
+  // Walk-in and "ready" share the lobby slate, so moving between them shouldn't blink.
+  const slateKey = localPreview
+    ? "preview"
+    : `${isPreShowLobby ? "lobby" : (st ?? "waiting")}:${isPreShowLobby ? "" : (screen.currentNode?.id ?? "")}`;
 
   const videoBehindSlate = Boolean(
     mountVideoStage &&
@@ -1088,7 +1100,13 @@ export function ScreenDisplay() {
 
       {/* Full-viewport stage (curtains, spotlight, rays) — reaches every screen edge, including fullscreen.
           Dropped during pure playback so the picture runs edge to edge with nothing in front of it. */}
-      {!hideMainForPurePlayback ? <StageBackdrop /> : null}
+      <AnimatePresence>
+        {!hideMainForPurePlayback ? (
+          <motion.div key="stage" className="absolute inset-0" {...SLATE_FADE}>
+            <StageBackdrop />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {mountVideoStage && ev && resolvedSrc && screen.currentNode ? (
         // While a slate is up the video stays mounted (priming/preloading keeps running) but hidden.
@@ -1110,11 +1128,18 @@ export function ScreenDisplay() {
         </div>
       ) : null}
 
-      {!hideMainForPurePlayback ? (
-        <main className="relative z-20 flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-hidden px-2 pt-[clamp(0.75rem,2vh,1.25rem)] [padding-bottom:max(4.25rem,env(safe-area-inset-bottom))]">
-          {body}
-        </main>
-      ) : null}
+      {/* One slate fades out before the next fades in. Live tallies update in place, without a fade. */}
+      <AnimatePresence mode="wait">
+        {!hideMainForPurePlayback ? (
+          <motion.main
+            key={slateKey}
+            className="relative z-20 flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-hidden px-2 pt-[clamp(0.75rem,2vh,1.25rem)] [padding-bottom:max(4.25rem,env(safe-area-inset-bottom))]"
+            {...SLATE_FADE}
+          >
+            {body}
+          </motion.main>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

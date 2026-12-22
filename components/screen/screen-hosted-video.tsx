@@ -101,7 +101,16 @@ function isBenignPlayInterrupt(e: unknown): boolean {
   return false;
 }
 
-const REEL_REVEAL_MS = 280;
+/** Picture and sound ease in from black at the start of a clip and back out at the end. */
+const FADE_IN_MS = 1_100;
+const FADE_OUT_MS = 1_100;
+/** Lets the slate clear before the picture comes up. */
+const FADE_IN_DELAY_MS = 350;
+
+/** Fade length at the end of a clip, kept short on very short clips. */
+function fadeOutSeconds(duration: number): number {
+  return Math.min(FADE_OUT_MS / 1000, duration / 5);
+}
 const CANPLAY_BEFORE_PLAY_MS = 20_000;
 
 function waitUntilCanPlay(el: HTMLVideoElement, timeoutMs = CANPLAY_BEFORE_PLAY_MS): Promise<void> {
@@ -185,6 +194,7 @@ export function ScreenHostedVideo({
   const [faultKind, setFaultKind] = useState<ScreenVideoFaultKind>("none");
   const [faultCopy, setFaultCopy] = useState<{ headline: string; hint: string } | null>(null);
   const [reelRevealed, setReelRevealed] = useState(false);
+  const [fadingOut, setFadingOut] = useState(false);
   const lastAppliedCommandId = useRef<string | null>(null);
   const loadTimerRef = useRef<number | undefined>(undefined);
 
@@ -192,6 +202,7 @@ export function ScreenHostedVideo({
   useEffect(() => {
     lastAppliedCommandId.current = null;
     setReelRevealed(false);
+    setFadingOut(false);
     ref.current?.pause();
   }, [mediaInstanceId, src]);
 
@@ -220,6 +231,24 @@ export function ScreenHostedVideo({
     if (el && isProjectorArmed()) applyProjectorElementAudio(el, true);
     clearFault();
   }, [src, mediaInstanceId, clearFault]);
+
+  /** Both fades follow the clip's own position, so pausing, restarting and seeking stay correct. */
+  useEffect(() => {
+    let frame = 0;
+    const follow = () => {
+      const el = ref.current;
+      if (el && !el.paused && Number.isFinite(el.duration) && el.duration > 0) {
+        const outSeconds = fadeOutSeconds(el.duration);
+        const left = el.duration - el.currentTime;
+        const level = Math.min(1, el.currentTime / (FADE_IN_MS / 1000), left / outSeconds);
+        el.volume = Math.max(0, level);
+        setFadingOut(left <= outSeconds);
+      }
+      frame = window.requestAnimationFrame(follow);
+    };
+    frame = window.requestAnimationFrame(follow);
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   const armLoadTimeout = useCallback(() => {
     if (loadTimerRef.current) window.clearTimeout(loadTimerRef.current);
@@ -412,7 +441,7 @@ export function ScreenHostedVideo({
    * projector. Only surface the overlay once the video is actually meant to be visible.
    */
   const showFaultOverlay = faultKind !== "none" && faultCopy && !visuallyObscured;
-  const showReelPicture = !visuallyObscured && reelRevealed;
+  const showReelPicture = !visuallyObscured && reelRevealed && !fadingOut;
 
   return (
     <div className={cn("relative isolate min-h-0 w-full flex-1 bg-black", className, showFaultOverlay && "z-50")}>
@@ -433,11 +462,14 @@ export function ScreenHostedVideo({
         ref={ref}
         data-projector-video
         className={cn(
-          "absolute inset-0 h-full w-full bg-black transition-opacity ease-out",
+          "absolute inset-0 h-full w-full bg-black transition-opacity ease-in-out",
           objectFit === "cover" ? "object-cover" : "object-contain",
           showReelPicture ? "opacity-100" : "opacity-0",
         )}
-        style={{ transitionDuration: `${REEL_REVEAL_MS}ms` }}
+        style={{
+          transitionDuration: `${showReelPicture ? FADE_IN_MS : FADE_OUT_MS}ms`,
+          transitionDelay: showReelPicture ? `${FADE_IN_DELAY_MS}ms` : "0ms",
+        }}
         src={src}
         playsInline
         autoPlay={false}

@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   BranchDivider,
@@ -24,6 +24,7 @@ import { useProjectorFullscreenLock } from "@/hooks/use-projector-fullscreen-loc
 import { useScreenSupabaseDisplay } from "@/hooks/use-screen-supabase-display";
 import { useAutoCloseVote } from "@/hooks/use-auto-close-vote";
 import { useLocalReels } from "@/hooks/use-local-reels";
+import { normalizeVoteSeconds } from "@/lib/showtime/vote-timer";
 import { localReelUrl } from "@/lib/showtime/local-reels";
 import { useScreenSurfaceHeartbeat } from "@/hooks/use-screen-surface-heartbeat";
 import { useShowtimeConnection } from "@/hooks/use-showtime-connection";
@@ -363,48 +364,7 @@ export function LobbySlide({
   );
 }
 
-/** The beat just ended — preview what the audience is about to decide. */
-export function StoryContinuesSlide({
-  question,
-  a,
-  b,
-}: {
-  question: string;
-  a: string;
-  b: string;
-}) {
-  return (
-    <Slide>
-      <p className={cn(kicker, "sh-rise")}>The story continues</p>
-      <h1
-        className={cn(
-          heroType,
-          "sh-rise mt-[clamp(0.9rem,2.6vh,2rem)] max-w-[90vw]",
-        )}
-        style={stagger(0.15)}
-      >
-        {question}
-      </h1>
-      <RedRule center delay={0.7} className="mt-[clamp(1rem,2.6vh,1.75rem)]" />
-      <div
-        className="sh-rise mt-[clamp(1.25rem,4vh,3rem)] w-full"
-        style={stagger(0.5)}
-      >
-        <ChoiceGrid
-          a={<ChoicePanel letter="A" label={a} />}
-          b={<ChoicePanel letter="B" label={b} />}
-        />
-      </div>
-      <p
-        className={cn(leadType, "sh-rise mt-[clamp(1rem,3vh,2rem)]")}
-        style={stagger(0.9)}
-      >
-        Voting opens in a moment — get your phone ready.
-      </p>
-    </Slide>
-  );
-}
-
+/** The question, both choices and the vote clock. Also shown for the moment before the vote opens. */
 export function VoteSlide({
   question,
   a,
@@ -416,6 +376,7 @@ export function VoteSlide({
   countdown,
   countdownTotal,
   code,
+  opening = false,
 }: {
   question: string;
   a: string;
@@ -427,6 +388,8 @@ export function VoteSlide({
   countdown: number | null;
   countdownTotal: number;
   code?: string;
+  /** The question is up but phones can't vote yet. */
+  opening?: boolean;
 }) {
   const dial =
     countdown != null ? (
@@ -443,7 +406,7 @@ export function VoteSlide({
     <Slide>
       <p className={cn(kicker, "inline-flex items-center gap-3")}>
         <LiveDot status="live" />
-        Choose now
+        {opening ? "Get ready" : "Choose now"}
       </p>
       <h1
         className={cn(
@@ -778,14 +741,25 @@ export function ScreenDisplay() {
   const syncMode = useMemo(() => getShowtimeSyncMode(), []);
   const rehearsalProjection = syncMode === "local_preview";
 
-  const st = screen.event?.status;
+  // When a clip ends here, move on at once instead of waiting for the room to update. Tied to the
+  // play command, so restarting or playing another clip clears it.
+  const [endedCommandId, setEndedCommandId] = useState<string | null>(null);
+  const endedHere =
+    screen.event?.status === "playing" &&
+    endedCommandId !== null &&
+    endedCommandId === screen.event.playback_command_id;
+  const st = endedHere ? (screen.currentNode?.is_ending ? "ended" : "video_ended") : screen.event?.status;
   const code = screen.roomCode || screen.event?.code;
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
+  const staffConfirmed = useRef(false);
   // The projector marks a reel finished itself, which needs admin access. If this machine never
   // entered the passcode, playback still works and the operator taps "Mark reel finished".
   useEffect(() => {
-    if (screen.supabase) void ensureStaffSession(screen.supabase);
+    if (!screen.supabase) return;
+    void ensureStaffSession(screen.supabase).then((r) => {
+      staffConfirmed.current = r.ok;
+    });
   }, [screen.supabase]);
 
   const onVideoEnded = useCallback(async () => {
@@ -794,13 +768,18 @@ export function ScreenDisplay() {
     const node = screen.currentNode;
     if (!supabase || !ev?.id || !node) return;
     if (ev.status !== "playing") return;
+    setEndedCommandId(ev.playback_command_id);
     // The show waits on this update, so ride out a short network drop. It only applies while the
     // room is still playing this beat, so a late retry can't undo what the operator did meanwhile.
     for (let attempt = 0; attempt < 15; attempt++) {
       if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 2_000));
       try {
-        const staff = await ensureStaffSession(supabase);
-        if (!staff.ok) continue;
+        // Confirmed on page load; only re-checked if that failed or the first try did.
+        if (!staffConfirmed.current || attempt > 0) {
+          const staff = await ensureStaffSession(supabase);
+          if (!staff.ok) continue;
+          staffConfirmed.current = true;
+        }
         await updateEventFrom(
           supabase,
           ev,
@@ -1008,15 +987,6 @@ export function ScreenDisplay() {
         The next reel is being cued for the screen.
       </NoticeSlide>
     );
-  } else if (st === "video_ended" && screen.currentNode) {
-    const n = screen.currentNode;
-    body = (
-      <StoryContinuesSlide
-        question={n.question?.trim() || "—"}
-        a={n.option_a_label?.trim() || "Option A"}
-        b={n.option_b_label?.trim() || "Option B"}
-      />
-    );
   } else if (isPreShowLobby) {
     const idlePosterRaw = screen.event.screen_idle_poster_url?.trim() ?? "";
     const idlePosterResolved = idlePosterRaw
@@ -1030,7 +1000,9 @@ export function ScreenDisplay() {
         joinUrl={joinUrlFor(code)}
       />
     );
-  } else if (st === "voting_open") {
+  } else if (st === "voting_open" || (st === "video_ended" && screen.currentNode)) {
+    // One page for both: the clip fades straight into the vote, and the dial starts when it opens.
+    const open = st === "voting_open";
     body = (
       <VoteSlide
         question={screen.currentNode?.question?.trim() || "—"}
@@ -1040,8 +1012,9 @@ export function ScreenDisplay() {
         pctA={screen.pctA}
         pctB={screen.pctB}
         showCounts={showLiveVoteCounts}
-        countdown={screen.countdownSec ?? null}
-        countdownTotal={countdownTotal}
+        opening={!open}
+        countdown={open ? (screen.countdownSec ?? null) : normalizeVoteSeconds(screen.currentNode?.vote_duration_seconds)}
+        countdownTotal={open ? countdownTotal : normalizeVoteSeconds(screen.currentNode?.vote_duration_seconds)}
         code={code}
       />
     );
@@ -1078,7 +1051,7 @@ export function ScreenDisplay() {
   // Walk-in and "ready" share the lobby slate, so moving between them shouldn't blink.
   const slateKey = localPreview
     ? "preview"
-    : `${isPreShowLobby ? "lobby" : (st ?? "waiting")}:${isPreShowLobby ? "" : (screen.currentNode?.id ?? "")}`;
+    : `${isPreShowLobby ? "lobby" : st === "video_ended" ? "voting_open" : (st ?? "waiting")}:${isPreShowLobby ? "" : (screen.currentNode?.id ?? "")}`;
 
   const videoBehindSlate = Boolean(
     mountVideoStage &&
